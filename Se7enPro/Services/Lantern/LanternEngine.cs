@@ -24,6 +24,7 @@ public sealed class LanternEngine : LocalSocksEngineBase
     private List<string> _knownEndpointIps = new();
     private string _detectedIp = "";
     private string _detectedCountry = "";
+    private volatile bool _forceRefreshNextStart;
 
     public LanternEngine(
         ILogger<LanternEngine> logger,
@@ -32,6 +33,11 @@ public sealed class LanternEngine : LocalSocksEngineBase
         : base(logger, settings, childGuard)
     {
         _childGuard = childGuard;
+        StateChanged += (_, state) =>
+        {
+            if (state == ConnectionState.Error)
+                _forceRefreshNextStart = true;
+        };
         RefreshAvailableRegions();
     }
 
@@ -82,7 +88,7 @@ public sealed class LanternEngine : LocalSocksEngineBase
             var resLantern = Path.Combine(AppDir, "Resources", "lantern");
             var workDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Se7en", WorkSubdirectory);
+                BuildIdentity.AppFolderName, WorkSubdirectory);
             try { Directory.CreateDirectory(workDir); } catch { }
 
             var serversPath = ResolveServersJson(workDir, resLantern);
@@ -122,6 +128,11 @@ public sealed class LanternEngine : LocalSocksEngineBase
         }
     }
 
+    private static string GetDaemonDir(string workDir) => Path.Combine(workDir, "daemon");
+    private static string GetFreshDaemonServersPath(string workDir) => Path.Combine(GetDaemonDir(workDir), "servers.json");
+    private static string GetFreshDaemonConfigPath(string workDir) => Path.Combine(GetDaemonDir(workDir), "config.json");
+    private static string GetFreshDaemonRawConfigPath(string workDir) => Path.Combine(GetDaemonDir(workDir), "config_raw.json");
+
     protected override Task BeforeStartAsync(string workDir, CancellationToken ct)
     {
         try
@@ -148,14 +159,23 @@ public sealed class LanternEngine : LocalSocksEngineBase
         {
             Directory.CreateDirectory(workDir);
             var resLantern = Path.Combine(AppDir, "Resources", "lantern");
-            var localServers = Path.Combine(workDir, "servers.json");
-            var needRefresh = !File.Exists(localServers);
+            var daemonServers = GetFreshDaemonServersPath(workDir);
+            var daemonConfig = GetFreshDaemonConfigPath(workDir);
+            var daemonRawConfig = GetFreshDaemonRawConfigPath(workDir);
+
+            var needRefresh = _forceRefreshNextStart
+                || !File.Exists(daemonServers)
+                || !File.Exists(daemonConfig);
             if (!needRefresh)
             {
                 try
                 {
-                    var fi = new FileInfo(localServers);
-                    needRefresh = (DateTime.UtcNow - fi.LastWriteTimeUtc > TimeSpan.FromHours(2)) || fi.Length < 1024;
+                    var now = DateTime.UtcNow;
+                    var serversInfo = new FileInfo(daemonServers);
+                    var configInfo = new FileInfo(daemonConfig);
+                    needRefresh = (now - serversInfo.LastWriteTimeUtc > TimeSpan.FromMinutes(30))
+                        || (now - configInfo.LastWriteTimeUtc > TimeSpan.FromMinutes(30))
+                        || serversInfo.Length < 512;
                 }
                 catch
                 {
@@ -165,6 +185,15 @@ public sealed class LanternEngine : LocalSocksEngineBase
 
             if (needRefresh)
             {
+                _forceRefreshNextStart = false;
+                foreach (var stalePath in new[] { daemonServers, daemonConfig, daemonRawConfig })
+                {
+                    try
+                    {
+                        if (File.Exists(stalePath)) File.Delete(stalePath);
+                    }
+                    catch { }
+                }
                 return TryRefreshServersViaDaemonAsync(workDir, resLantern, ct);
             }
         }
@@ -180,6 +209,9 @@ public sealed class LanternEngine : LocalSocksEngineBase
         var daemonPath = Path.Combine(resLantern, "lanternd.exe");
         if (!File.Exists(daemonPath)) return;
 
+        var daemonDir = GetDaemonDir(workDir);
+        try { Directory.CreateDirectory(daemonDir); } catch { }
+
         Process? proc = null;
         try
         {
@@ -187,12 +219,10 @@ public sealed class LanternEngine : LocalSocksEngineBase
             var psi = new ProcessStartInfo
             {
                 FileName = daemonPath,
-                Arguments = $"run --data-path \"{workDir}\" --log-path \"{workDir}\" --log-level warn",
-                WorkingDirectory = workDir,
+                Arguments = $"run --data-path \"{daemonDir}\" --log-path \"{daemonDir}\" --log-level warn",
+                WorkingDirectory = daemonDir,
                 UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
+                CreateNoWindow = true
             };
             if (!string.IsNullOrWhiteSpace(UpstreamProxyOverride))
             {
@@ -204,25 +234,34 @@ public sealed class LanternEngine : LocalSocksEngineBase
             if (proc == null) return;
             _childGuard.Adopt(proc);
 
-            var localServers = Path.Combine(workDir, "servers.json");
-            var startWrite = File.Exists(localServers) ? File.GetLastWriteTimeUtc(localServers) : DateTime.MinValue;
+            var daemonServers = GetFreshDaemonServersPath(workDir);
+            var daemonConfig = GetFreshDaemonConfigPath(workDir);
+            var fetched = false;
             var sw = Stopwatch.StartNew();
-            while (sw.ElapsedMilliseconds < 4500 && !ct.IsCancellationRequested && !proc.HasExited)
+            while (sw.ElapsedMilliseconds < 18000 && !ct.IsCancellationRequested && !proc.HasExited)
             {
                 await Task.Delay(250, ct);
-                if (File.Exists(localServers))
+                if (File.Exists(daemonServers) && File.Exists(daemonConfig))
                 {
-                    var fi = new FileInfo(localServers);
-                    if (fi.LastWriteTimeUtc > startWrite && fi.Length > 1024)
+                    var fi = new FileInfo(daemonServers);
+                    if (fi.Length > 512)
                     {
-                        var content = await File.ReadAllTextAsync(localServers, ct);
+                        var content = await File.ReadAllTextAsync(daemonServers, ct);
                         if (content.Contains("\"outbound\"", StringComparison.Ordinal))
                         {
-                            Log("[Lantern] Fetched fresh server list via Lantern daemon.");
+                            var count = 0;
+                            try { count = (JsonNode.Parse(content) as JsonArray)?.Count ?? 0; } catch { }
+                            Log($"[Lantern] Refreshed {count} live node(s) via Lantern daemon.");
+                            fetched = true;
                             break;
                         }
                     }
                 }
+            }
+
+            if (!fetched && !ct.IsCancellationRequested)
+            {
+                Log("[Lantern] Warning: Lantern daemon server refresh timed out; falling back to cached/seed nodes.");
             }
         }
         catch (Exception ex)
@@ -279,8 +318,8 @@ public sealed class LanternEngine : LocalSocksEngineBase
         ConnectedServerRegion = detectedCountry;
         CurrentRouteIp = detectedIp;
         CurrentRouteSni = string.IsNullOrEmpty(detectedCountry)
-            ? "Lantern v10 (Auto)"
-            : $"Lantern v10 ({detectedCountry})";
+            ? "Lantern v11 (Auto)"
+            : $"Lantern v11 ({detectedCountry})";
         RaiseRouteChanged();
 
         var listenHost = "127.0.0.1";
@@ -368,12 +407,7 @@ public sealed class LanternEngine : LocalSocksEngineBase
             TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver()
         }));
 
-        var selectedRegion = (!string.IsNullOrWhiteSpace(_settings.Settings.LanternRegion)
-            ? _settings.Settings.LanternRegion
-            : _settings.Settings.EgressRegion)?.Trim().ToUpperInvariant();
-        var regionLabel = (!string.IsNullOrEmpty(selectedRegion) && selectedRegion != "AUTO")
-            ? $" [Region: {selectedRegion}]"
-            : " [Auto Region]";
+        var regionLabel = " [Auto Region]";
         var chainLabel = !string.IsNullOrEmpty(UpstreamProxyOverride)
             ? $" (Chained via outer SOCKS: {UpstreamProxyOverride})"
             : "";
@@ -392,7 +426,8 @@ public sealed class LanternEngine : LocalSocksEngineBase
     private string ResolveServersJson(string workDir, string resLantern)
     {
         try { Directory.CreateDirectory(workDir); } catch { }
-        var workServers = Path.Combine(workDir, "servers.json");
+        var daemonServers = GetFreshDaemonServersPath(workDir);
+        var activeServers = Path.Combine(workDir, "servers_active.json");
         var seedServers = Path.Combine(resLantern, "servers-seed.json");
         var programDataServers = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Lantern", "servers.json");
@@ -401,15 +436,16 @@ public sealed class LanternEngine : LocalSocksEngineBase
         var localAppDataServers = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Lantern", "servers.json");
 
-        var candidates = new[] { workServers, programDataServers, appDataServers, localAppDataServers, seedServers }
+        var freshCandidates = new[] { daemonServers, programDataServers, appDataServers, localAppDataServers }
             .Where(File.Exists)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         var merged = new JsonArray();
         var seenEndpoints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var compatibleCount = 0;
 
-        foreach (var path in candidates)
+        foreach (var path in freshCandidates)
         {
             try
             {
@@ -423,6 +459,7 @@ public sealed class LanternEngine : LocalSocksEngineBase
                 {
                     if (item?["outbound"] is JsonObject obj)
                     {
+                        var type = item["type"]?.GetValue<string>() ?? "";
                         var server = obj["server"]?.GetValue<string>() ?? "";
                         var port = obj["server_port"]?.ToString() ?? "";
                         var tag = obj["tag"]?.GetValue<string>() ?? "";
@@ -430,6 +467,10 @@ public sealed class LanternEngine : LocalSocksEngineBase
                         if (!string.IsNullOrEmpty(key) && seenEndpoints.Add(key))
                         {
                             merged.Add(JsonNode.Parse(item.ToJsonString()));
+                            if (type is "vless" or "hysteria2" or "shadowsocks")
+                            {
+                                compatibleCount++;
+                            }
                         }
                     }
                 }
@@ -440,25 +481,28 @@ public sealed class LanternEngine : LocalSocksEngineBase
             }
         }
 
-        if (merged.Count > 0)
+        if (merged.Count > 0 && compatibleCount > 0)
         {
             try
             {
-                File.WriteAllText(workServers, merged.ToJsonString());
-                return workServers;
+                File.WriteAllText(activeServers, merged.ToJsonString());
+                var legacyServers = Path.Combine(workDir, "servers.json");
+                try { if (File.Exists(legacyServers)) File.Delete(legacyServers); } catch { }
+                return activeServers;
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "Could not write merged Lantern servers to workDir");
+                _logger.LogDebug(ex, "Could not write active Lantern servers to workDir");
             }
         }
 
-        foreach (var c in candidates)
+        foreach (var c in freshCandidates)
         {
             if (File.Exists(c)) return c;
         }
 
-        return workServers;
+        if (File.Exists(activeServers)) return activeServers;
+        return File.Exists(seedServers) ? seedServers : activeServers;
     }
 
     private static string ResolveNodeCountryCode(JsonNode? item, string tag)
@@ -543,24 +587,21 @@ public sealed class LanternEngine : LocalSocksEngineBase
             });
         }
 
-        var selectedRegion = (!string.IsNullOrWhiteSpace(_settings.Settings.LanternRegion)
-            ? _settings.Settings.LanternRegion
-            : _settings.Settings.EgressRegion)?.Trim().ToUpperInvariant();
-        if (selectedRegion is not ("DE" or "NL"))
-        {
-            selectedRegion = "AUTO";
-        }
-        var autoRegion = string.IsNullOrEmpty(selectedRegion) || selectedRegion == "AUTO";
+        var selectedRegion = "AUTO";
+        var autoRegion = true;
 
         var allCandidates = new List<(JsonObject Outbound, string Tag, string Country, string Ip, bool IsIrOptimized, int DelayMs)>();
         var seenTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         CollectFromJsonArray(node as JsonArray);
 
-        var seedPath = Path.Combine(resLantern, "servers-seed.json");
-        if (File.Exists(seedPath) && !string.Equals(serversPath, seedPath, StringComparison.OrdinalIgnoreCase))
+        if (allCandidates.Count == 0)
         {
-            try { CollectFromJsonArray(JsonNode.Parse(File.ReadAllText(seedPath)) as JsonArray); } catch { }
+            var seedPath = Path.Combine(resLantern, "servers-seed.json");
+            if (File.Exists(seedPath) && !string.Equals(serversPath, seedPath, StringComparison.OrdinalIgnoreCase))
+            {
+                try { CollectFromJsonArray(JsonNode.Parse(File.ReadAllText(seedPath)) as JsonArray); } catch { }
+            }
         }
 
         allCandidates = allCandidates.OrderBy(c =>

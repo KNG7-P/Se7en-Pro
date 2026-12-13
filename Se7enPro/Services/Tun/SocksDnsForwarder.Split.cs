@@ -12,7 +12,11 @@ internal sealed partial class SocksDnsForwarder
 
                 public IReadOnlyList<string> Domains = Array.Empty<string>();
 
+                public IReadOnlyList<string> BlockedDomains = Array.Empty<string>();
+
                 public string? LocalDnsIp;
+
+                public IReadOnlyList<string>? LocalDnsIps;
 
                 public Action<IPAddress, string, bool>? AddressSeen;
     }

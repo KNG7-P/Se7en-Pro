@@ -214,7 +214,6 @@ public static class DnsSettings
 
     internal const string SummarySeparator = " · ";
 
-
     private static string StripPrefix(string raw, string[] prefixes)
     {
         foreach (var p in prefixes)

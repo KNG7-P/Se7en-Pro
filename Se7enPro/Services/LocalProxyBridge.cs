@@ -9,9 +9,6 @@ namespace Se7enPro.Services;
 public sealed class LocalProxyBridge : IAsyncDisposable
 {
     
-    
-    
-    
     private const long NotifyIntervalMs = 200;
 
     private const int MaxConcurrentClients = 4096;
@@ -41,9 +38,6 @@ public sealed class LocalProxyBridge : IAsyncDisposable
     {
         Stop();
         
-        
-        
-        
         ResetCounters();
         ListenPort = listenPort;
         TargetPort = targetPort;
@@ -66,11 +60,6 @@ public sealed class LocalProxyBridge : IAsyncDisposable
                 client = await listener.AcceptTcpClientAsync(ct);
                 client.NoDelay = true;
 
-                
-                
-                
-                
-                
                 if (!_slots.Wait(0))
                 {
                     System.Diagnostics.Debug.WriteLine(
@@ -80,10 +69,6 @@ public sealed class LocalProxyBridge : IAsyncDisposable
                 }
                 slotHeld = true;
 
-                
-                
-                
-                
                 var accepted = client;
                 _ = Task.Run(async () =>
                 {
@@ -93,7 +78,7 @@ public sealed class LocalProxyBridge : IAsyncDisposable
                     }
                     finally
                     {
-                        _slots.Release();
+                        try { _slots.Release(); } catch (ObjectDisposedException) { }
                     }
                 }, CancellationToken.None);
                 client = null; 
@@ -101,7 +86,6 @@ public sealed class LocalProxyBridge : IAsyncDisposable
             catch (OperationCanceledException) { break; }
             catch
             {
-                
                 
                 try { await Task.Delay(50, ct); }
                 catch (OperationCanceledException) { break; }
@@ -128,7 +112,6 @@ public sealed class LocalProxyBridge : IAsyncDisposable
                 var clientStream = client.GetStream();
                 var targetStream = target.GetStream();
 
-                
                 using var idle = new CancellationTokenSource(IdleTimeout);
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, idle.Token);
 
@@ -162,7 +145,6 @@ public sealed class LocalProxyBridge : IAsyncDisposable
                 }
                 catch { break; }
 
-                
                 try { idle.CancelAfter(IdleTimeout); } catch (ObjectDisposedException) { break; }
 
                 if (isUpload)
@@ -180,14 +162,10 @@ public sealed class LocalProxyBridge : IAsyncDisposable
         finally
         {
             
-            
             try { destSocket.Shutdown(SocketShutdown.Send); } catch { }
         }
     }
 
-    
-    
-    
     private void MaybeNotify()
     {
         var now = Environment.TickCount64;
@@ -207,8 +185,9 @@ public sealed class LocalProxyBridge : IAsyncDisposable
 
     public void Stop()
     {
-        try { _cts?.Cancel(); } catch { }
-        _cts = null;
+        var cts = Interlocked.Exchange(ref _cts, null);
+        try { cts?.Cancel(); } catch { }
+        try { cts?.Dispose(); } catch { }
         try { _listener?.Stop(); } catch { }
         _listener = null;
     }
@@ -216,6 +195,7 @@ public sealed class LocalProxyBridge : IAsyncDisposable
     public ValueTask DisposeAsync()
     {
         Stop();
+        try { _slots.Dispose(); } catch { }
         return ValueTask.CompletedTask;
     }
 }

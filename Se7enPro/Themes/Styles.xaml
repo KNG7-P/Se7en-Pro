@@ -6,7 +6,7 @@
     
 
     <Style x:Key="UI.Title" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource UI.FontFamily}" />
+        <Setter Property="FontFamily" Value="{DynamicResource UI.FontFamily}" />
         <Setter Property="FontSize" Value="24" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
@@ -14,7 +14,7 @@
     </Style>
 
     <Style x:Key="UI.Subtitle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource UI.FontFamily}" />
+        <Setter Property="FontFamily" Value="{DynamicResource UI.FontFamily}" />
         <Setter Property="FontSize" Value="12.5" />
         <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
     </Style>
@@ -40,7 +40,7 @@
     </Style>
 
     <Style x:Key="UI.SectionTitle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource UI.FontFamily}" />
+        <Setter Property="FontFamily" Value="{DynamicResource UI.FontFamily}" />
         <Setter Property="FontSize" Value="14.5" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
@@ -48,7 +48,7 @@
     </Style>
 
     <Style x:Key="UI.SectionSubtitle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource UI.FontFamily}" />
+        <Setter Property="FontFamily" Value="{DynamicResource UI.FontFamily}" />
         <Setter Property="FontSize" Value="11.5" />
         <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
         <Setter Property="TextWrapping" Value="NoWrap" />
@@ -60,7 +60,7 @@
     <Style x:Key="UI.SectionLabel" TargetType="TextBlock" BasedOn="{StaticResource SectionLabel}" />
 
     <Style x:Key="UI.FieldLabel" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource UI.FontFamily}" />
+        <Setter Property="FontFamily" Value="{DynamicResource UI.FontFamily}" />
         <Setter Property="FontSize" Value="11.5" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
@@ -68,7 +68,7 @@
     </Style>
 
     <Style x:Key="UI.FieldHelper" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource UI.FontFamily}" />
+        <Setter Property="FontFamily" Value="{DynamicResource UI.FontFamily}" />
         <Setter Property="FontSize" Value="11" />
         <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
         <Setter Property="TextWrapping" Value="Wrap" />
@@ -76,7 +76,7 @@
     </Style>
 
     <Style x:Key="UI.Caption" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource UI.FontFamily}" />
+        <Setter Property="FontFamily" Value="{DynamicResource UI.FontFamily}" />
         <Setter Property="FontSize" Value="11.5" />
         <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
     </Style>
@@ -308,7 +308,7 @@
     </Style>
 
     <Style x:Key="UI.StatusBadge.Text" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource UI.FontFamily}" />
+        <Setter Property="FontFamily" Value="{DynamicResource UI.FontFamily}" />
         <Setter Property="FontSize" Value="11.5" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="VerticalAlignment" Value="Center" />
@@ -760,7 +760,7 @@
                         <Border x:Name="CoreDisc" Width="134" Height="134" CornerRadius="67" Background="{DynamicResource Surface.ConnectCoreBg}" BorderBrush="{TemplateBinding Background}" BorderThickness="2">
                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <materialDesign:PackIcon x:Name="PowerIcon" Kind="Power" Width="38" Height="38" HorizontalAlignment="Center" Foreground="{TemplateBinding Background}" Margin="0,0,0,4" />
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.FontSize="13" TextElement.FontWeight="Bold" TextElement.Foreground="{DynamicResource TextOnConnectBrush}" TextElement.FontFamily="{StaticResource UI.FontFamily}" />
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.FontSize="13" TextElement.FontWeight="Bold" TextElement.Foreground="{DynamicResource TextOnConnectBrush}" TextElement.FontFamily="{DynamicResource UI.FontFamily}" />
                             </StackPanel>
                         </Border>
                     </Grid>

@@ -32,15 +32,29 @@ $zip = Join-Path $root "$OutDir\$name.zip"
 Write-Host "Publishing $name ..." -ForegroundColor Cyan
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 
-dotnet publish $project `
-    -c Release `
-    -r "win-$Arch" `
-    --nologo `
-    $(if ($FrameworkDependent) { '--no-self-contained' } else { '--self-contained' }) `
-    -p:PublishSingleFile=false `
-    -p:DebugType=none `
-    -p:DebugSymbols=false `
-    -o $stage
+if ($FrameworkDependent) {
+    dotnet publish $project `
+        -c Release `
+        -r "win-$Arch" `
+        --nologo `
+        --no-self-contained `
+        -p:PublishSingleFile=false `
+        -p:PublishReadyToRun=false `
+        -p:TargetLatestRuntimePatch=false `
+        -p:DebugType=none `
+        -p:DebugSymbols=false `
+        -o $stage
+} else {
+    dotnet publish $project `
+        -c Release `
+        -r "win-$Arch" `
+        --nologo `
+        --self-contained `
+        -p:PublishSingleFile=false `
+        -p:DebugType=none `
+        -p:DebugSymbols=false `
+        -o $stage
+}
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE." }
 
 $exe = Join-Path $stage 'Se7enPro.exe'

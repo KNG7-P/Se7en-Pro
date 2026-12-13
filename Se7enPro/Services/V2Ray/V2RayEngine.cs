@@ -62,7 +62,7 @@ public sealed class V2RayEngine : IConnectionEngine, IDisposable
         _childGuard = childGuard;
     }
 
-    public ConnectionMethod Method => ConnectionMethod.PsiphonOverV2Ray;
+    public ConnectionMethod Method => ConnectionMethod.V2Ray;
     public ConnectionState State { get; private set; } = ConnectionState.Disconnected;
 
     private static readonly object _overrideLock = new();
@@ -71,9 +71,6 @@ public sealed class V2RayEngine : IConnectionEngine, IDisposable
     internal static void ClearSocksPortOverride() { lock (_overrideLock) _socksPortOverride = null; }
     internal static int? TryGetSocksPortOverride() { lock (_overrideLock) return _socksPortOverride; }
 
-    
-    
-    
     private static string? _userUpstreamOverride;
     internal static void SetUserUpstreamOverride(string? url)
     {
@@ -276,20 +273,11 @@ public sealed class V2RayEngine : IConnectionEngine, IDisposable
                 psi.EnvironmentVariables["ENABLE_DEPRECATED_OUTBOUND_DNS_RULE_ITEM"] = "true";
             }
 
-            
-            
-            
-            
-            
             var generation = ++_processGeneration;
 
             _process = new Process { StartInfo = psi, EnableRaisingEvents = true };
             _process.OutputDataReceived += (_, e) =>
             {
-                
-                
-                
-                
                 
                 if (!string.IsNullOrWhiteSpace(e.Data)) Log(LogSanitizer.Scrub(e.Data));
             };
@@ -304,10 +292,6 @@ public sealed class V2RayEngine : IConnectionEngine, IDisposable
             _process.BeginErrorReadLine();
             _childGuard.Adopt(_process);
 
-            
-            
-            
-            
             var portReady = await WaitForInboundPortAsync(
                 SocksProxyPort, TimeSpan.FromSeconds(10),
                 _runCts?.Token ?? CancellationToken.None);
@@ -509,9 +493,6 @@ public sealed class V2RayEngine : IConnectionEngine, IDisposable
                     {
                         try { proc.Kill(entireProcessTree: true); } catch { }
                         
-                        
-                        
-                        
                         try
                         {
                             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -644,7 +625,7 @@ public sealed class V2RayEngine : IConnectionEngine, IDisposable
 
     private static string RunConfigPath(bool isXray)
     {
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Se7en");
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), BuildIdentity.AppFolderName);
         return Path.Combine(dir, isXray ? "xray_run.json" : "singbox_run.json");
     }
 
@@ -885,9 +866,6 @@ public sealed class V2RayEngine : IConnectionEngine, IDisposable
             using var proc = new Process { StartInfo = psi };
             var coreOutput = new StringBuilder();
             
-            
-            
-            
             void OnCoreLine(object? sender, DataReceivedEventArgs e)
             {
                 if (!string.IsNullOrWhiteSpace(e.Data))
@@ -925,8 +903,6 @@ public sealed class V2RayEngine : IConnectionEngine, IDisposable
                 {
                     string captured;
                     lock (coreOutput) captured = coreOutput.ToString().Trim();
-                    
-                    
                     
                     if (captured.Length > 0)
                     {
@@ -985,8 +961,6 @@ public sealed class V2RayEngine : IConnectionEngine, IDisposable
     private static async Task<int> ProbeUrlThroughProxyAsync(int socksPort, CancellationToken ct)
     {
         
-        
-        
         var targetUrls = new[]
         {
             "http://www.google.com/generate_204",
@@ -1029,10 +1003,6 @@ public sealed class V2RayEngine : IConnectionEngine, IDisposable
             catch { }
         }
 
-        
-        
-        
-        
         return -3;
     }
 

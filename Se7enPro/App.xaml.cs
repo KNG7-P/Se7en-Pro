@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -26,14 +28,19 @@ public partial class App : Application
 {
     public static IServiceProvider Services { get; private set; } = null!;
 
-    
-    
-    
-    
-    
-    
-    private const string SingleInstanceMutexName = @"Local\Se7enPro_SingleInstance";
-    private const string ShowWindowEventName = @"Local\Se7enPro_ShowWindowEvent";
+    private const string SingleInstanceMutexName =
+#if ISOLATED_DEBUG
+        @"Local\Se7enPro_SplitDebug_SingleInstance";
+#else
+        @"Local\Se7enPro_SingleInstance";
+#endif
+
+    private const string ShowWindowEventName =
+#if ISOLATED_DEBUG
+        @"Local\Se7enPro_SplitDebug_ShowWindowEvent";
+#else
+        BuildIdentity.ShowWindowEventName;
+#endif
 
     private Mutex? _singleInstanceMutex;
     private EventWaitHandle? _showWindowEvent;
@@ -51,7 +58,6 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         
-        
         Se7enPro.Services.Ui.Adapter = new Se7enPro.Services.WpfUiAdapter();
 
         if (e.Args.Any(a => a.Equals("--cleanup", StringComparison.OrdinalIgnoreCase)))
@@ -61,9 +67,6 @@ public partial class App : Application
             return;
         }
 
-        
-        
-        
         LoadAppFonts();
 
         bool isNew;
@@ -73,7 +76,6 @@ public partial class App : Application
         }
         catch (AbandonedMutexException)
         {
-            
             
             isNew = true;
         }
@@ -86,26 +88,38 @@ public partial class App : Application
         if (!isNew)
         {
             
-            
             if (TrySignalRunningInstance())
             {
                 Shutdown(0);
                 return;
             }
 
-            
-            
-            
         }
 
         try
         {
-            _showWindowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowWindowEventName);
+            var user = WindowsIdentity.GetCurrent().User;
+            if (user is not null)
+            {
+                var security = new EventWaitHandleSecurity();
+                security.AddAccessRule(new EventWaitHandleAccessRule(
+                    user,
+                    EventWaitHandleRights.Modify | EventWaitHandleRights.Synchronize,
+                    AccessControlType.Allow));
+                _showWindowEvent = EventWaitHandleAcl.Create(
+                    initialState: false,
+                    mode: EventResetMode.AutoReset,
+                    name: ShowWindowEventName,
+                    createdNew: out _,
+                    eventSecurity: security);
+            }
+            else
+            {
+                _showWindowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowWindowEventName);
+            }
         }
         catch (Exception ex)
         {
-            
-            
             
             _showWindowEvent = null;
             System.Diagnostics.Debug.WriteLine($"Show-window event unavailable: {ex.Message}");
@@ -136,39 +150,34 @@ public partial class App : Application
         Services.GetRequiredService<IThemeService>().ApplyTheme(settings.Settings.Theme);
         ApplyLanguage(settings.Settings.Language);
 
-        try
-        {
-            var removed = WintunTunManager.RecoverStaleRoutes(Services.GetService<ILogger<App>>());
-            if (removed > 0)
-                Debug.WriteLine($"[startup] removed {removed} leftover TUN route(s) from a crashed session");
-
-            WintunDnsShell.DisableNrptPolicy();
-            _ = Task.Run(async () =>
-            {
-                try { await WintunTunManager.CleanupStaleAdapterStateAsync(); } catch { }
-            });
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[startup] stale TUN route/DNS cleanup failed: {ex.Message}");
-        }
-
         Services.GetRequiredService<IChildProcessGuard>();
 
-        
-        
-        
-        
         Services.GetRequiredService<IKillSwitchService>();
 
-        
-        
         void RunDeferredStartup()
         {
             _ = System.Threading.Tasks.Task.Run(async () =>
             {
                 try
                 {
+                    if (AdminElevation.IsAdministrator())
+                    {
+                        try
+                        {
+                            var removed = WintunTunManager.RecoverStaleRoutes(Services.GetService<ILogger<App>>());
+                            if (removed > 0)
+                                Debug.WriteLine($"[startup] removed {removed} leftover TUN route(s) from a crashed session");
+
+                            WintunDnsShell.DisableNrptPolicy();
+                        }
+                        catch (Exception ex)
+                        {
+                            Debug.WriteLine($"[startup] stale TUN route/DNS cleanup failed: {ex.Message}");
+                        }
+                    }
+
+                    try { await WintunTunManager.CleanupStaleAdapterStateAsync(); } catch { }
+
                     var tunnel = Services.GetRequiredService<ITunnelCoreManager>();
                     if (tunnel.State == Se7enPro.Models.ConnectionState.Disconnected)
                     {
@@ -218,9 +227,6 @@ public partial class App : Application
         }
         else
         {
-            
-            
-            
             
             bool startupWorkQueued = false;
             void OnFirstFrame(object? sender, EventArgs args)
@@ -302,7 +308,6 @@ public partial class App : Application
             catch (Exception ex)
             {
                 
-                
                 System.Diagnostics.Debug.WriteLine($"Show-window signal failed: {ex.Message}");
                 return true;
             }
@@ -376,8 +381,6 @@ public partial class App : Application
         services.AddSingleton<IChildProcessGuard, ChildProcessGuard>();
         services.AddSingleton<IStartupReaper, StartupReaper>();
         
-        
-        
         services.AddSingleton<TunnelCoreManager>();
         services.AddSingleton<IdentityPool>();
         services.AddSingleton<IdentityProvisioner>();
@@ -412,8 +415,6 @@ public partial class App : Application
             var tunnel = Services?.GetService<ITunnelCoreManager>();
             if (tunnel is not null)
             {
-                
-                
                 
                 await System.Threading.Tasks.Task.Run(() => tunnel.StartAsync());
             }
@@ -461,10 +462,10 @@ public partial class App : Application
             app.Resources["UI.FontFamily"] = inter;
             app.Resources["BrandFont"] = inter;
             app.Resources["UI.MonoFontFamily"] = mono;
+            Loc.ApplyPresentation(Loc.Language);
         }
         catch
         {
-            
             
         }
     }
@@ -473,14 +474,6 @@ public partial class App : Application
     {
         if (Interlocked.Exchange(ref _cleanupRan, 1) != 0) return;
 
-        
-        
-        
-        
-        
-        
-        
-        
         TryCleanup("pending settings save", () =>
         {
             var settingsVm = Services?.GetService<SettingsViewModel>();
@@ -506,9 +499,6 @@ public partial class App : Application
             }
         });
 
-        
-        
-        
         TryCleanup("system proxy", () =>
         {
             var proxy = Services?.GetService<ISystemProxyService>();
@@ -582,8 +572,6 @@ public partial class App : Application
         try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
         _singleInstanceMutex?.Dispose();
 
-        
-        
         if (_relaunchOnExit)
         {
             try
@@ -656,7 +644,7 @@ public partial class App : Application
         {
             var logDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Se7en",
+                BuildIdentity.AppFolderName,
                 "logs");
             Directory.CreateDirectory(logDir);
             File.AppendAllText(
@@ -668,11 +656,6 @@ public partial class App : Application
 
         }
 
-        
-        
-        
-        
-        
         if (Interlocked.Increment(ref _fatalDialogsShown) > 1) return;
 
         MessageBox.Show(

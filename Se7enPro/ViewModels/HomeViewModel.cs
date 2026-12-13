@@ -37,6 +37,7 @@ public sealed partial class HomeViewModel : PageViewModelBase
     private EventHandler? _bytesHandler;
     private EventHandler? _routeHandler;
     private EventHandler<Notice>? _noticeHandler;
+    private EventHandler? _tunStateHandler;
     private EventHandler? _settingsHandler;
 
     public override string Title => "Home";
@@ -61,13 +62,6 @@ public sealed partial class HomeViewModel : PageViewModelBase
 
         _selectedEgressRegion = RegionInCurrentList(ReadRegionFromSettings());
 
-        
-        
-        
-        
-        
-        
-        
         _stateHandler = (_, s) => Post(() => ApplyState(s));
         _tunnel.StateChanged += _stateHandler;
         _progressHandler = (_, _) =>
@@ -133,12 +127,13 @@ public sealed partial class HomeViewModel : PageViewModelBase
         };
         _tunnel.NoticeReceived += _noticeHandler;
 
-        _tun.StateChanged += (_, _) => Post(() =>
+        _tunStateHandler = (_, _) => Post(() =>
         {
             OnPropertyChanged(nameof(TunStatusText));
             OnPropertyChanged(nameof(TunStatusBrush));
             OnPropertyChanged(nameof(TunHasMessage));
         });
+        _tun.StateChanged += _tunStateHandler;
 
         _settingsHandler = (_, _) => Post(() =>
         {
@@ -183,6 +178,10 @@ public sealed partial class HomeViewModel : PageViewModelBase
                 try { SelectedEgressRegion = externalRegion; }
                 finally { _suppressRegionSideEffects = false; }
             }
+            OnPropertyChanged(nameof(ShowRegionPicker));
+            OnPropertyChanged(nameof(ShowRegionBox));
+            OnPropertyChanged(nameof(RegionPickerTitle));
+            OnPropertyChanged(nameof(RegionPickerHint));
         });
         _settings.SettingsChanged += _settingsHandler;
 
@@ -215,6 +214,7 @@ public sealed partial class HomeViewModel : PageViewModelBase
         if (_bytesHandler is not null) _tunnel.BytesTransferredChanged -= _bytesHandler;
         if (_routeHandler is not null) _tunnel.RouteChanged -= _routeHandler;
         if (_noticeHandler is not null) _tunnel.NoticeReceived -= _noticeHandler;
+        if (_tunStateHandler is not null) _tun.StateChanged -= _tunStateHandler;
         if (_settingsHandler is not null) _settings.SettingsChanged -= _settingsHandler;
         try { _uptimeTimer?.Stop(); } catch { }
         try { _regionRestartDebouncer?.Dispose(); } catch { }
@@ -264,7 +264,7 @@ public sealed partial class HomeViewModel : PageViewModelBase
             ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.TorOverV2Ray or
             ConnectionMethod.FoxyOverWarp or ConnectionMethod.FoxyOverV2Ray or
             ConnectionMethod.WarpOverV2Ray or ConnectionMethod.PsiphonOverFoxy or
-            ConnectionMethod.PsiphonOverLantern => SettingsTab.Chained,
+            ConnectionMethod.PsiphonOverLantern or ConnectionMethod.V2Ray => SettingsTab.Chained,
             _ => SettingsTab.General
         };
         if (App.Services != null)
@@ -277,6 +277,7 @@ public sealed partial class HomeViewModel : PageViewModelBase
                 else if (CurrentMethod == ConnectionMethod.WarpOnWarp) settingsVm.SelectedAetherProtocol = "warp";
                 else if (CurrentMethod == ConnectionMethod.MasqueInMasque) settingsVm.SelectedAetherProtocol = "mim";
                 else if (CurrentMethod == ConnectionMethod.Masque) settingsVm.SelectedAetherProtocol = "masque";
+                else if (CurrentMethod == ConnectionMethod.V2Ray) settingsVm.SelectedChainedSubMode = "v2ray";
                 else if (CurrentMethod == ConnectionMethod.PsiphonOverWarp) settingsVm.SelectedChainedSubMode = "psiphon_warp";
                 else if (CurrentMethod == ConnectionMethod.TorOverWarp) settingsVm.SelectedChainedSubMode = "tor_warp";
                 else if (CurrentMethod == ConnectionMethod.PsiphonOverV2Ray) settingsVm.SelectedChainedSubMode = "psiphon_v2ray";
@@ -367,12 +368,16 @@ public sealed partial class HomeViewModel : PageViewModelBase
     public ObservableCollection<Country> VeepRegions { get; } =
     CountryHelper.BuildVeepRegions();
 
+    public ObservableCollection<Country> GoolRegions { get; } =
+    CountryHelper.BuildGoolNat64Regions();
+
     public ObservableCollection<Country> ActiveRegions => CurrentMethod switch
     {
         ConnectionMethod.Tor or ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray => TorRegions,
         ConnectionMethod.Foxy or ConnectionMethod.FoxyOverWarp or ConnectionMethod.FoxyOverV2Ray => FoxyRegions,
         ConnectionMethod.Lantern or ConnectionMethod.LanternOverWarp => LanternRegions,
         ConnectionMethod.Veep or ConnectionMethod.VeepOverWarp => VeepRegions,
+        ConnectionMethod.WarpOnWarp => GoolRegions,
         _ => EgressRegions,
     };
 
@@ -432,9 +437,6 @@ public sealed partial class HomeViewModel : PageViewModelBase
         if (_suppressMethodSideEffects) return;
         _settings.Settings.ConnectionMethod = token;
 
-        
-        
-        
         if (token is "masque" or "wireguard" or "warp_on_warp" or "masque_in_masque")
         {
             _settings.Settings.AetherProtocol = token switch
@@ -483,8 +485,8 @@ public sealed partial class HomeViewModel : PageViewModelBase
             ConnectionMethod.Tor or ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray => s.TorExitCountry,
             ConnectionMethod.Psiphon or ConnectionMethod.PsiphonOverWarp or ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.PsiphonOverFoxy or ConnectionMethod.PsiphonOverLantern => s.EgressRegion,
             ConnectionMethod.Foxy or ConnectionMethod.FoxyOverWarp or ConnectionMethod.FoxyOverV2Ray => s.FirefoxServerCountry,
-            ConnectionMethod.Lantern or ConnectionMethod.LanternOverWarp => s.LanternRegion,
             ConnectionMethod.Veep or ConnectionMethod.VeepOverWarp => s.VeepRegion,
+            ConnectionMethod.WarpOnWarp => string.Equals(s.AetherGoolNat64?.Trim(), "off", StringComparison.OrdinalIgnoreCase) ? "auto" : s.AetherGoolNat64,
             _ => "auto",
         };
         if (string.IsNullOrWhiteSpace(code)
@@ -531,11 +533,11 @@ public sealed partial class HomeViewModel : PageViewModelBase
                 s.FirefoxServerCountry = isAuto ? "REC" : code.ToUpperInvariant();
                 s.FirefoxServerCity = "";
                 break;
-            case ConnectionMethod.Lantern or ConnectionMethod.LanternOverWarp:
-                s.LanternRegion = isAuto ? "" : code.ToUpperInvariant();
-                break;
             case ConnectionMethod.Veep or ConnectionMethod.VeepOverWarp:
                 s.VeepRegion = isAuto ? "auto" : code.ToLowerInvariant();
+                break;
+            case ConnectionMethod.WarpOnWarp:
+                s.AetherGoolNat64 = isAuto ? "" : code.ToUpperInvariant();
                 break;
             default:
                 return;
@@ -623,18 +625,17 @@ public sealed partial class HomeViewModel : PageViewModelBase
         CurrentMethod is ConnectionMethod.Psiphon
                       or ConnectionMethod.Tor
                       or ConnectionMethod.Foxy
-                      or ConnectionMethod.Lantern
                       or ConnectionMethod.Veep
                       or ConnectionMethod.PsiphonOverWarp
                       or ConnectionMethod.TorOverWarp
                       or ConnectionMethod.FoxyOverWarp
-                      or ConnectionMethod.LanternOverWarp
                       or ConnectionMethod.VeepOverWarp
                       or ConnectionMethod.PsiphonOverV2Ray
                       or ConnectionMethod.TorOverV2Ray
                       or ConnectionMethod.FoxyOverV2Ray
                       or ConnectionMethod.PsiphonOverFoxy
-                      or ConnectionMethod.PsiphonOverLantern;
+                      or ConnectionMethod.PsiphonOverLantern
+        || (CurrentMethod == ConnectionMethod.WarpOnWarp && !AetherExtras.IsClassicGool(_settings.Settings));
 
     public string RegionPickerTitle => CurrentMethod switch
     {
@@ -642,6 +643,7 @@ public sealed partial class HomeViewModel : PageViewModelBase
         ConnectionMethod.Foxy or ConnectionMethod.FoxyOverWarp or ConnectionMethod.FoxyOverV2Ray => Loc.Of("Edge location"),
         ConnectionMethod.Lantern or ConnectionMethod.LanternOverWarp => Loc.Of("Region"),
         ConnectionMethod.Veep or ConnectionMethod.VeepOverWarp => Loc.Of("Location"),
+        ConnectionMethod.WarpOnWarp => Loc.Of("Exit country"),
         _ => Loc.Of("Region"),
     };
 
@@ -655,6 +657,8 @@ public sealed partial class HomeViewModel : PageViewModelBase
             => Loc.Of("Lantern server location. Auto selects the lowest latency node optimized for Iran."),
         ConnectionMethod.Veep or ConnectionMethod.VeepOverWarp
             => Loc.Of("Veep server location. Auto selects the lowest latency proxy node."),
+        ConnectionMethod.WarpOnWarp
+            => Loc.Of("NAT64 exit country for WireGuard over MASQUE (NL, GB, FI, US). Auto picks automatically."),
         _ => Loc.Of("Where your traffic exits. Auto picks the fastest server."),
     };
 
@@ -747,34 +751,17 @@ public sealed partial class HomeViewModel : PageViewModelBase
     private bool _suppressTunSideEffects;
 
     [RelayCommand]
-    private async Task RestartAsAdmin()
+    private void RestartAsAdmin()
     {
-        if (!AdminElevation.IsTrustedInstallPath())
-        {
-            await ShowPortableElevationBlockedAsync();
-            return;
-        }
         _ = TryRestartAsAdmin();
     }
-
-    private static Task ShowPortableElevationBlockedAsync() =>
-        Ui.ConfirmAsync(
-            Loc.T("ElevatePortableBlockedTitle", "Elevation unavailable"),
-            string.Format(
-                Loc.T("ElevatePortableBlocked",
-                    "Se7en Pro is running from a folder you can write to:\n\n{0}\n\n" +
-                    "Elevating this copy would let another program running as you replace " +
-                    "Se7enPro.exe and gain Administrator rights.\n\n" +
-                    "Install Se7en Pro under Program Files and start the installed copy to use " +
-                    "system-wide tunneling."),
-                AppContext.BaseDirectory.TrimEnd('\\')));
 
     private bool TryRestartAsAdmin()
     {
         _settings.Settings.SystemWideTunneling = true;
         _settings.Save();
 
-        if (AdminElevation.TryRestartElevated()) return true;
+        if (AdminElevation.TryRestartElevated(allowUntrustedPath: true)) return true;
 
         _settings.Settings.SystemWideTunneling = false;
         _settings.Save();
@@ -797,16 +784,9 @@ public sealed partial class HomeViewModel : PageViewModelBase
 
     private async Task AskForElevationAsync()
     {
-        if (await Ui.ConfirmElevationAsync())
+        if (await Ui.ConfirmElevationAsync() && TryRestartAsAdmin())
         {
-            if (!AdminElevation.IsTrustedInstallPath())
-            {
-                await ShowPortableElevationBlockedAsync();
-            }
-            else if (TryRestartAsAdmin())
-            {
-                return;
-            }
+            return;
         }
 
         _suppressTunSideEffects = true;
@@ -835,8 +815,6 @@ public sealed partial class HomeViewModel : PageViewModelBase
         }
     }
 
-    
-    
     private static readonly object TunBrushRunning = Ui.FrozenBrush("#22C55E");
     private static readonly object TunBrushTransition = Ui.FrozenBrush("#F59E0B");
     private static readonly object TunBrushError = Ui.FrozenBrush("#EF4444");
@@ -873,11 +851,6 @@ public sealed partial class HomeViewModel : PageViewModelBase
             ? _tunnel.ActiveMethod
             : ConnectionMethodExtensions.ParseConnectionMethod(_settings.Settings.ConnectionMethod))
         .ToDisplayName();
-
-    
-    
-    
-    
 
     public bool IsUsingUpstreamProxy
     {
@@ -1146,7 +1119,6 @@ public sealed partial class HomeViewModel : PageViewModelBase
         ApplyTotalCounters();
     }
 
-    
     private static void Post(Action action) => Ui.Post(action);
 
     private int _isToggling;
@@ -1180,6 +1152,23 @@ public sealed partial class HomeViewModel : PageViewModelBase
             }
             else if (State == ConnectionState.Disconnected || State == ConnectionState.Error)
             {
+                if (CurrentMethod == ConnectionMethod.V2Ray && _settings.Settings.V2RayConfigs.Count == 0)
+                {
+                    System.Windows.Application.Current?.Dispatcher?.Invoke(() =>
+                    {
+                        if (App.Services != null)
+                        {
+                            var settingsVm = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<SettingsViewModel>(App.Services);
+                            if (settingsVm != null)
+                            {
+                                settingsVm.SelectedTab = SettingsTab.Chained;
+                                settingsVm.SelectedChainedSubMode = "v2ray";
+                            }
+                        }
+                        _navigation.NavigateTo("settings");
+                    });
+                    return;
+                }
                 if (CurrentMethod is ConnectionMethod.Foxy or ConnectionMethod.FoxyOverWarp
                     or ConnectionMethod.FoxyOverV2Ray or ConnectionMethod.PsiphonOverFoxy)
                 {
@@ -1307,9 +1296,6 @@ public sealed partial class HomeViewModel : PageViewModelBase
         return v >= 100 ? $"{v:0} {ByteUnits[i]}" : $"{v:0.0} {ByteUnits[i]}";
     }
 
-    
-    
-    
     private static readonly string[] ByteUnits = { "KB", "MB", "GB", "TB" };
     private static readonly string[] SpeedUnits = { "KB/s", "MB/s", "GB/s" };
 

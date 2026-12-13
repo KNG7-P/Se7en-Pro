@@ -32,27 +32,13 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
     private volatile bool _userWantsConnection;
     private CancellationTokenSource? _retryDelayCts;
 
-    
-    
-    
-    
-    
-    
-    
     private int _consecutiveFastFailures;
     private DateTime _lastStartUtc;
     private const int MaxConsecutiveFastFailures = 6;
     private static readonly TimeSpan FastFailWindow = TimeSpan.FromSeconds(20);
 
-    
-    
-    
-    
-    
     private int _processGeneration;
 
-    
-    
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
 
     private static readonly object UpstreamOverrideLock = new();
@@ -102,8 +88,6 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
         get { lock (_stateLock) return _availableRegions.ToArray(); }
     }
 
-    
-    
     public ConnectionMethod Method => ConnectionMethod.Psiphon;
     public ConnectionMethod ActiveMethod => Method;
     public IReadOnlyList<string> CoreProcessNames { get; } = new[] { EngineProcessNames.Psiphon };
@@ -154,9 +138,6 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
     private async Task StartAsyncCoreAsync()
     {
         
-        
-        
-        
         var wasWanting = _userWantsConnection;
         _userWantsConnection = true;
         if (!wasWanting)
@@ -184,12 +165,6 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
         BytesTransferredChanged?.Invoke(this, EventArgs.Empty);
         RouteChanged?.Invoke(this, EventArgs.Empty);
 
-        
-        
-        
-        
-        
-        
         if (!TryValidateConfiguredPorts(out var portError))
         {
             AppendLog(portError);
@@ -204,7 +179,7 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
         {
             _workDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Se7en",
+                BuildIdentity.AppFolderName,
                 "tunnel-core");
             Directory.CreateDirectory(_workDir);
 
@@ -246,7 +221,6 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
 
             _cts = new CancellationTokenSource();
 
-            
             _processGeneration++;
             var generation = _processGeneration;
 
@@ -359,10 +333,6 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
         _consecutiveFastFailures = 0;
         CancelPendingRestart();
 
-        
-        
-        
-        
         _processGeneration++;
 
         var proc = _process;
@@ -402,10 +372,6 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
             DisposeProcessQuietly(proc);
             DeleteConfigFile();
 
-            
-            
-            
-
             ConnectedServerRegion = "";
             CurrentRouteIp = "";
             CurrentRouteSni = "";
@@ -443,9 +409,6 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
     private void OnProcessExited(int generation)
     {
         
-        
-        
-        
         if (generation != _processGeneration)
         {
             _logger.LogInformation(
@@ -463,8 +426,6 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
         _process = null;
         DeleteConfigFile();
 
-        
-        
         var toDispose = proc;
         _ = Task.Run(() => DisposeProcessQuietly(toDispose));
 
@@ -477,13 +438,8 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
         NoteFailureAndMaybeRestart(ranLongEnough: ranFor >= FastFailWindow);
     }
 
-    
-    
-    
     private void NoteFailureAndMaybeRestart(bool ranLongEnough)
     {
-        
-        
         
         _ = RunGatedAsync(() => NoteFailureAndMaybeRestartCore(ranLongEnough));
     }
@@ -498,7 +454,6 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
 
         if (ranLongEnough)
         {
-            
             
             _consecutiveFastFailures = 0;
             AppendLog("Auto-restarting tunnel-core...");
@@ -521,7 +476,6 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
             return;
         }
 
-        
         var delaySeconds = Math.Min(60, 3 * (1 << (_consecutiveFastFailures - 1)));
         AppendLog(
             $"tunnel-core exited too quickly; retrying in {delaySeconds}s "
@@ -548,14 +502,9 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
             if (!_userWantsConnection)
             {
                 
-                
                 if (State == ConnectionState.Connecting) SetState(ConnectionState.Disconnected);
                 return;
             }
-            
-            
-            
-            
             
             try
             {
@@ -613,8 +562,6 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
             var notice = JsonSerializer.Deserialize<Notice>(line);
             if (notice is not null && !string.IsNullOrEmpty(notice.NoticeType))
             {
-                
-                
                 
                 if (notice.Data.ValueKind != JsonValueKind.Object)
                 {
@@ -939,11 +886,6 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
             ["FeedbackEncryptionPublicKey"] = EmbeddedValues.FeedbackEncryptionPublicKey,
             ["EnableFeedbackUpload"] = true,
 
-            
-            
-            
-            
-            
             ["EstablishTunnelTimeoutSeconds"] = s.EstablishTunnelTimeoutSeconds ?? 300,
 
             ["LocalHttpProxyPort"] = s.UseCustomProxyPorts ? SanitizeListenPort(s.LocalHttpProxyPort) : 0,
@@ -1312,9 +1254,6 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
     private static int SanitizeListenPort(int port)
         => port is >= 1 and <= 65535 ? port : 0;
 
-    
-    
-    
     private bool TryValidateConfiguredPorts(out string error)
     {
         error = "";
@@ -1344,11 +1283,6 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
         return true;
     }
 
-    
-    
-    
-    
-    
     private static bool IsPortBindable(IPAddress addr, int port, out string reason)
     {
         reason = "";
@@ -1377,15 +1311,11 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
         }
     }
 
-    
-    
     private void DisposeProcessQuietly(Process? proc)
     {
         if (proc is null) return;
         try { proc.CancelOutputRead(); } catch { }
         try { proc.CancelErrorRead(); } catch { }
-        
-        
         
         try { proc.Dispose(); } catch { }
     }
@@ -1497,8 +1427,6 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
         if (scheme is "socks4" or "socks4a")
         {
             
-            
-            
             var name = Encoding.ASCII.GetBytes("www.google.com");
             var request = new byte[9 + name.Length + 1];
             request[0] = 4;
@@ -1515,8 +1443,6 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
                 : "it accepted the connection but never answered the SOCKS4 request";
         }
 
-        
-        
         await stream.WriteAsync(new byte[] { 5, 2, 0, 2 }, ct);
 
         var greeting = new byte[2];
@@ -1570,10 +1496,6 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
             if (proxyUri is null || proxyUri.Equals(probe) || systemProxy.IsBypassed(probe))
                 return "";
 
-            
-            
-            
-            
             if (IsLoopbackHost(proxyUri.Host)) return "";
 
             return $"http://{proxyUri.Host}:{proxyUri.Port}";
@@ -1593,8 +1515,6 @@ public sealed class TunnelCoreManager : ITunnelCoreManager, IConnectionEngine, I
 
     private void SetState(ConnectionState s)
     {
-        
-        
         
         if ((s == ConnectionState.Connected || s == ConnectionState.Connecting) && !_userWantsConnection) return;
         if (State == s) return;

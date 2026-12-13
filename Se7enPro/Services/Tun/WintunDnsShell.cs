@@ -166,17 +166,12 @@ internal static class WintunDnsShell
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
 
-        
-        
         psi.FileName = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.System), "netsh.exe");
 
         using var p = Process.Start(psi);
         if (p is null) throw new InvalidOperationException("Could not start netsh.");
 
-        
-        
-        
         var stdout = p.StandardOutput.ReadToEndAsync();
         var stderr = p.StandardError.ReadToEndAsync();
 
@@ -188,13 +183,6 @@ internal static class WintunDnsShell
             throw new TimeoutException($"{description} timed out");
         }
 
-        
-        
-        
-        
-        
-        
-        
         if (p.ExitCode != 0)
         {
             throw new InvalidOperationException(

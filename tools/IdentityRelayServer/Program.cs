@@ -143,7 +143,7 @@ internal static class Program
             }
 
             var path = req.Url!.AbsolutePath.Trim('/');
-            if (!path.StartsWith(Relay.ApiVersion, StringComparison.Ordinal))
+            if (!path.StartsWith(Relay.ApiVersion + "/", StringComparison.Ordinal))
             {
                 Reply(404, """{"error":"not found"}""");
                 return;
@@ -158,16 +158,26 @@ internal static class Program
                 return;
             }
 
+            var suffix = path[(Relay.ApiVersion.Length + 1)..];
+            if (string.IsNullOrEmpty(suffix)
+                || suffix.Contains("..", StringComparison.Ordinal)
+                || suffix.Contains('\\')
+                || suffix.Contains('?')
+                || suffix.Contains('#'))
+            {
+                Reply(400, """{"error":"invalid path"}""");
+                return;
+            }
+
             var body = "";
             using (var reader = new StreamReader(req.InputStream, Encoding.UTF8))
             {
                 body = await reader.ReadToEndAsync(ct);
             }
 
-            var suffix = path[(Relay.ApiVersion.Length + 1)..];
-
-            var bearer = req.Headers["Authorization"] is { Length: > 7 } a
-                ? a["Bearer ".Length..].Trim()
+            var rawAuth = req.Headers["Authorization"];
+            var bearer = rawAuth is not null && rawAuth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+                ? rawAuth["Bearer ".Length..].Trim()
                 : null;
 
             try
@@ -238,6 +248,9 @@ internal static class Program
 
     private static bool InRange(IPAddress ip, IPAddress network, int prefix)
     {
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (network.IsIPv4MappedToIPv6) network = network.MapToIPv4();
+
         var a = ip.GetAddressBytes();
         var n = network.GetAddressBytes();
         if (a.Length != n.Length) return false;

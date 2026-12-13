@@ -16,9 +16,6 @@ namespace Se7enPro.Services;
 public static class V2RayLinkParser
 {
     
-    
-    
-    
     private static readonly HttpClient _httpClient = CreateClient();
 
         private const int MaxSubscriptionBytes = 8 * 1024 * 1024;
@@ -45,9 +42,6 @@ public static class V2RayLinkParser
         string? error = null;
         var index = 1;
 
-        
-        
-        
         foreach (var rawLine in input.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
         {
             var line = rawLine.Trim();
@@ -72,11 +66,6 @@ public static class V2RayLinkParser
                 continue;
             }
 
-            
-            
-            
-            
-            
             V2RayConfigEntry? parsed = null;
             try
             {
@@ -101,8 +90,6 @@ public static class V2RayLinkParser
     private static bool IsHttpUrl(string candidate)
     {
         
-        
-        
         if (!candidate.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
             !candidate.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             return false;
@@ -116,10 +103,6 @@ public static class V2RayLinkParser
         string content;
         try
         {
-            
-            
-            
-            
             
             using var response = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
             if (!response.IsSuccessStatusCode)
@@ -159,8 +142,6 @@ public static class V2RayLinkParser
         if (body.Length == 0)
             return (new List<V2RayConfigEntry>(), Loc.Of("The subscription link returned nothing."));
 
-        
-        
         if (body.StartsWith("<", StringComparison.Ordinal) ||
             body.Contains("<html", StringComparison.OrdinalIgnoreCase))
             return (new List<V2RayConfigEntry>(), Loc.Of("The subscription link returned a web page instead of nodes."));
@@ -178,7 +159,6 @@ public static class V2RayLinkParser
 
         var raw = text.Trim();
 
-        
         if (!raw.Contains('\n') && !raw.Contains("://") && TryBase64Decode(raw, out var decodedBlob))
         {
             raw = decodedBlob;
@@ -209,7 +189,6 @@ public static class V2RayLinkParser
 
         if (result.Count == 0 && allowBase64Retry)
         {
-            
             
             var joined = string.Concat(lines.Select(l => l.Trim()));
             if (joined != raw && TryBase64Decode(joined, out var unwrapped) && unwrapped != raw)
@@ -253,6 +232,9 @@ public static class V2RayLinkParser
         var pbk = query["pbk"] ?? query["publicKey"];
         var sid = query["sid"] ?? query["shortId"];
         var flow = query["flow"];
+        var fp = query["fp"] ?? query["fingerprint"];
+        var alpn = query["alpn"];
+        var allowInsecure = query["allowInsecure"] ?? query["insecure"];
         var sec = query["security"]?.ToLowerInvariant() ?? (string.IsNullOrEmpty(pbk) ? "none" : "reality");
         var net = query["type"]?.ToLowerInvariant() ?? query["headerType"]?.ToLowerInvariant() ?? "tcp";
         var sni = query["sni"] ?? query["host"];
@@ -274,6 +256,9 @@ public static class V2RayLinkParser
             PublicKey = pbk,
             ShortId = sid,
             Flow = flow,
+            Fingerprint = fp,
+            Alpn = alpn,
+            AllowInsecure = allowInsecure is "1" or "true",
             EnableFragment = null,
         };
     }
@@ -317,6 +302,9 @@ public static class V2RayLinkParser
             PublicKey = pbk,
             ShortId = sid,
             Flow = flow,
+            Fingerprint = fp,
+            Alpn = alpn,
+            AllowInsecure = allowInsecure is "1" or "true",
             EnableFragment = null,
         };
     }
@@ -346,6 +334,8 @@ public static class V2RayLinkParser
             Network = "udp",
             Sni = sni,
             Host = query["host"] ?? sni,
+            Alpn = alpn,
+            AllowInsecure = insecure is "1" or "true",
         };
     }
 
@@ -364,10 +354,12 @@ public static class V2RayLinkParser
 
         var userInfo = Uri.UnescapeDataString(uri.UserInfo);
         var userId = userInfo;
+        string? password = null;
         var colonIdx = userInfo.IndexOf(':');
         if (colonIdx > 0)
         {
             userId = userInfo[..colonIdx];
+            password = userInfo[(colonIdx + 1)..];
         }
 
         return new V2RayConfigEntry
@@ -378,10 +370,13 @@ public static class V2RayLinkParser
             Address = uri.Host,
             Port = uri.Port > 0 ? uri.Port : 443,
             UserId = userId,
+            Password = password,
             Security = "tls",
             Network = "udp",
             Sni = sni,
             Host = query["host"] ?? sni,
+            Alpn = alpn,
+            AllowInsecure = insecure is "1" or "true",
         };
     }
 
@@ -401,13 +396,10 @@ public static class V2RayLinkParser
             int rawPort;
             if (pElem.ValueKind == JsonValueKind.Number && pElem.TryGetInt32(out rawPort))
                 port = rawPort;
-            else if (int.TryParse(pElem.GetString(), out var parsedPort))
+            else if (pElem.ValueKind == JsonValueKind.String && int.TryParse(pElem.GetString(), out var parsedPort))
                 port = parsedPort;
         }
 
-        
-        
-        
         if (port is < 1 or > 65535) return null;
 
         var id = root.TryGetProperty("id", out var idElem) ? idElem.GetString() : "";
@@ -435,6 +427,9 @@ public static class V2RayLinkParser
             Path = path,
             Host = host,
             Sni = sni,
+            Encryption = scy,
+            Fingerprint = fp,
+            Alpn = alpn,
         };
     }
 

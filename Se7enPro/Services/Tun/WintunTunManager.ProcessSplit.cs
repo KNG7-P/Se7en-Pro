@@ -85,13 +85,8 @@ public sealed partial class WintunTunManager
             if (b[0] == 23 && b[1] == 235 && b[2] == 42) return true;
         }
         return false;
-    }      
+    }
 
-    
-    
-    
-    
-    
     private static readonly (byte[] Bytes, byte Prefix)[] NonRoutableV4Ranges =
     {
         (IPAddress.Parse("0.0.0.0").GetAddressBytes(), 8),
@@ -135,17 +130,12 @@ public sealed partial class WintunTunManager
         return true;
     }
 
-        private void SweepProcessConnectionsNow()
+    private void SweepProcessConnectionsNow()
     {
-        var s = _settings.Settings;
-        if (!s.SplitTunnelEnabled) return;
+        var plan = BuildSplitPlan();
+        if (!plan.Enabled) return;
 
-        SplitRules.ClassifySplitEntries(s, out _, out _, out var procNames, out var procPaths);
-        if (procNames.Count == 0 && procPaths.Count == 0) return;
-        if (UsesMihomoNativeSplitRules()) return;
-
-        var include = string.Equals((s.SplitTunnelMode ?? "exclude").Trim(), "include", StringComparison.OrdinalIgnoreCase);
-        ScanAndPinProcessConnections(procNames, procPaths, include);
+        ScanAndPinProcessConnections(plan);
     }
 
     private void SweepEngineBypassConnections()
@@ -187,8 +177,19 @@ public sealed partial class WintunTunManager
             }
         }
 
-        var endpoint = _tunnel.ServerEndpointAddress?.Trim() ?? "";
-        if (endpoint.Length > 0)
+        var endpoints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var primaryEp = _tunnel.ServerEndpointAddress?.Trim() ?? "";
+        if (primaryEp.Length > 0) endpoints.Add(primaryEp);
+        if (_tunnel.ServerEndpointAddresses is { Count: > 0 } extraEps)
+        {
+            foreach (var extra in extraEps)
+            {
+                var trimmed = extra?.Trim() ?? "";
+                if (trimmed.Length > 0) endpoints.Add(trimmed);
+            }
+        }
+
+        foreach (var endpoint in endpoints)
         {
             if (IPAddress.TryParse(endpoint, out var endpointIp))
             {
@@ -198,11 +199,12 @@ public sealed partial class WintunTunManager
             {
                 try
                 {
+                    var hostToResolve = endpoint;
                     _ = Task.Run(async () =>
                     {
                         try
                         {
-                            foreach (var a in (await Dns.GetHostAddressesAsync(endpoint).ConfigureAwait(false))
+                            foreach (var a in (await Dns.GetHostAddressesAsync(hostToResolve).ConfigureAwait(false))
                                          .Where(a => a.AddressFamily == AddressFamily.InterNetwork))
                             {
                                 PinBypass(a, "engine:endpoint");
@@ -224,7 +226,10 @@ public sealed partial class WintunTunManager
             var procInfo = LookupProcessInfoCached(pid);
 
             if (string.IsNullOrEmpty(procInfo.Name)) continue;
-            if (!EngineProcessNames.All.Contains(procInfo.Name, StringComparer.OrdinalIgnoreCase)) continue;
+            var isKnownEngine = EngineProcessNames.All.Contains(procInfo.Name, StringComparer.OrdinalIgnoreCase)
+                || string.Equals(procInfo.Name, "Se7enPro.FxaCore.exe", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(procInfo.Name, "Se7enPro.FxaCore", StringComparison.OrdinalIgnoreCase);
+            if (!isKnownEngine) continue;
 
             if (string.Equals(procInfo.Name, EngineProcessNames.Shard, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(procInfo.Name, "shard.exe", StringComparison.OrdinalIgnoreCase))
@@ -240,27 +245,23 @@ public sealed partial class WintunTunManager
         }
     }
 
-        private async Task RunProcessSplitMonitorAsync(CancellationToken ct)
+    private async Task RunProcessSplitMonitorAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
-            var hasAppRules = false;
+            var hasWork = false;
             try
             {
                 SweepEngineBypassConnections();
 
-                var s = _settings.Settings;
-                if (s.SplitTunnelEnabled)
+                var plan = BuildSplitPlan();
+                if (plan.Enabled && (plan.HasAppRules
+                    || plan.DefaultCategory == SplitRuleCategory.Direct
+                    || plan.BlockValues.Count > 0
+                    || plan.DirectValues.Count > 0))
                 {
-                    SplitRules.ClassifySplitEntries(s, out _, out _, out var procNames, out var procPaths);
-                    var hasProcessMonitorWork = (procNames.Count > 0 || procPaths.Count > 0)
-                        && !UsesMihomoNativeSplitRules();
-                    hasAppRules = hasProcessMonitorWork;
-                    if (hasProcessMonitorWork)
-                    {
-                        var include = string.Equals((s.SplitTunnelMode ?? "exclude").Trim(), "include", StringComparison.OrdinalIgnoreCase);
-                        ScanAndPinProcessConnections(procNames, procPaths, include);
-                    }
+                    hasWork = true;
+                    ScanAndPinProcessConnections(plan);
                 }
             }
             catch (Exception ex)
@@ -270,7 +271,7 @@ public sealed partial class WintunTunManager
 
             try
             {
-                await Task.Delay(hasAppRules ? 50 : 250, ct);
+                await Task.Delay(hasWork ? 250 : 1000, ct);
             }
             catch (OperationCanceledException)
             {
@@ -279,16 +280,18 @@ public sealed partial class WintunTunManager
         }
     }
 
-    private void ScanAndPinProcessConnections(
-        List<string> procNames,
-        List<string> procPaths,
-        bool include)
+    private void ScanAndPinProcessConnections(SplitRoutingPlan plan)
     {
-        if (!include && !_realRouteKnown) return;
-        if (include && _tunIfIndex == 0) return;
+        if (!_realRouteKnown) return;
 
         var connections = WintunRouteApi.GetActiveTcpConnections();
         if (connections.Count == 0) return;
+
+        var needDirectPinning = plan.DefaultCategory == SplitRuleCategory.Direct
+            || _splitRouter is null
+            || !_splitRouter.IsArmed
+            || _splitRouter.BypassNeedsRouteFallback;
+        var tunAddrV4 = BitConverter.ToUInt32(TunAddressV4.GetAddressBytes(), 0);
 
         foreach (var conn in connections)
         {
@@ -297,34 +300,31 @@ public sealed partial class WintunTunManager
 
             if (string.IsNullOrEmpty(procInfo.Name)) continue;
 
-            var matchedName = MatchProcess(procInfo.Path, procInfo.Name, procNames, procPaths);
-            if (matchedName is null) continue;
+            var category = SplitRoutingPlan.ResolveCategory(
+                procInfo.Name, procInfo.Path, plan.DefaultCategory, plan.Rules);
 
-            var remoteIp = conn.RemoteIp;
-
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            if (!include && IPAddress.IsLoopback(remoteIp))
+            if (category == SplitRuleCategory.Proxy
+                && plan.DefaultCategory == SplitRuleCategory.Proxy)
             {
-                var remotePort = (ushort)IPAddress.NetworkToHostOrder((short)conn.Raw.RemotePort);
-                if (IsLocalProxyPort(remotePort) &&
-                    !EngineProcessNames.All.Contains(procInfo.Name, StringComparer.OrdinalIgnoreCase))
-                {
-                    WintunRouteApi.TryCloseTcpConnection(conn.Raw);
-                }
                 continue;
             }
 
+            var remoteIp = conn.RemoteIp;
+
+            if (category == SplitRuleCategory.Block)
+            {
+                if (IPAddress.IsLoopback(remoteIp)) continue;
+                try { WintunRouteApi.TryCloseTcpConnection(conn.Raw); } catch { }
+                continue;
+            }
+
+            if (category != SplitRuleCategory.Direct) continue;
+            if (!needDirectPinning) continue;
+            if (IPAddress.IsLoopback(remoteIp)) continue;
             if (!IsValidPublicInternetIpv4(remoteIp)) continue;
-            if (include && IsProtectedEngineIp(remoteIp)) continue;
+
+            var isCoreProcess = EngineProcessNames.All.Contains(
+                procInfo.Name, StringComparer.OrdinalIgnoreCase);
 
             var ipKey = remoteIp.ToString();
             var needsAdd = false;
@@ -336,13 +336,20 @@ public sealed partial class WintunTunManager
                 }
             }
 
-            if (!needsAdd) continue;
+            if (!needsAdd)
+            {
+
+                if (!isCoreProcess && conn.Raw.LocalAddr == tunAddrV4)
+                {
+                    try { WintunRouteApi.TryCloseTcpConnection(conn.Raw); } catch { }
+                    WriteDiag($"split bypass: reset TUN-bound socket '{procInfo.Name}' (pid {pid}) → {remoteIp}");
+                }
+                continue;
+            }
 
             try
             {
-                var entry = include
-                    ? WintunRouteApi.AddRoute(_tunIfIndex, remoteIp, 32, TunAddressV4)
-                    : WintunRouteApi.AddRoute(_realIfIndex, remoteIp, 32, _realGateway);
+                var entry = WintunRouteApi.AddRoute(_realIfIndex, remoteIp, 32, _realGateway);
 
                 var added = false;
                 lock (_routeLock)
@@ -350,7 +357,7 @@ public sealed partial class WintunTunManager
                     if (!_dynamicRoutes.ContainsKey(ipKey))
                     {
                         _appliedRoutes.Add(entry);
-                        _dynamicRoutes[ipKey] = (entry, $"app:{matchedName}");
+                        _dynamicRoutes[ipKey] = (entry, $"app:{procInfo.Name}");
                         added = true;
                     }
                 }
@@ -361,57 +368,19 @@ public sealed partial class WintunTunManager
                 }
                 else
                 {
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    var isCoreProcess = EngineProcessNames.All.Contains(
-                        procInfo.Name, StringComparer.OrdinalIgnoreCase);
-                    if (!include || !isCoreProcess)
+                    if (!isCoreProcess)
                     {
                         WintunRouteApi.TryCloseTcpConnection(conn.Raw);
                     }
 
-                    WriteDiag($"split app: '{matchedName}' (pid {pid}) → {remoteIp}; host route pinned "
-                              + $"{(include ? "via tunnel" : "direct (real gw)")}");
+                    WriteDiag($"split bypass: '{procInfo.Name}' (pid {pid}) → {remoteIp}; host route pinned direct (real gw)");
                     PersistRouteJournal();
                 }
             }
             catch (Exception ex)
             {
-                WriteDiag($"split app: route for {remoteIp} ({matchedName}) not pinned: {ex.Message}");
+                WriteDiag($"split bypass: route for {remoteIp} ({procInfo.Name}) not pinned: {ex.Message}");
             }
         }
-    }
-
-    private static string? MatchProcess(
-        string? fullPath,
-        string fileName,
-        List<string> procNames,
-        List<string> procPaths)
-    {
-        foreach (var name in procNames)
-        {
-            if (string.Equals(name, fileName, StringComparison.OrdinalIgnoreCase))
-                return name;
-        }
-
-        if (!string.IsNullOrEmpty(fullPath))
-        {
-            foreach (var path in procPaths)
-            {
-                if (string.Equals(path, fullPath, StringComparison.OrdinalIgnoreCase))
-                    return Path.GetFileName(path);
-
-                if (string.Equals(Path.GetFileName(path), fileName, StringComparison.OrdinalIgnoreCase))
-                    return fileName;
-            }
-        }
-
-        return null;
     }
 }

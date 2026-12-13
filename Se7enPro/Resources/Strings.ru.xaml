@@ -363,10 +363,10 @@
     <sys:String x:Key="Loc_fixedInboundPorts">Фиксированные входящие порты</sys:String>
     <sys:String x:Key="Loc_Foundedge0validating">Найден edge {0}, проверяем...</sys:String>
     <sys:String x:Key="Loc_foxyAccountsTitle">Аккаунты Mozilla</sys:String>
-    <sys:String x:Key="Loc_foxyAccountsSubtitle">Каждый аккаунт даёт 50 ГБ бесплатного трафика в месяц</sys:String>
+    <sys:String x:Key="Loc_foxyAccountsSubtitle">Войдите в аккаунт Mozilla для подключения через сеть Firefox VPN</sys:String>
     <sys:String x:Key="Loc_foxyAddAccount">Добавить аккаунт</sys:String>
     <sys:String x:Key="Loc_foxyEmptyTitle">Аккаунта Firefox пока нет</sys:String>
-    <sys:String x:Key="Loc_foxyEmptyBody">Добавьте аккаунт Mozilla, чтобы получить 50 ГБ бесплатного трафика в месяц через сеть Firefox VPN.</sys:String>
+    <sys:String x:Key="Loc_foxyEmptyBody">Добавьте аккаунт Mozilla для подключения через сеть Firefox VPN.</sys:String>
     <sys:String x:Key="Loc_foxyActive">АКТИВЕН</sys:String>
     <sys:String x:Key="Loc_foxyMakeActive">Использовать этот аккаунт</sys:String>
     <sys:String x:Key="Loc_foxyRefreshQuota">Обновить квоту</sys:String>
@@ -1015,6 +1015,14 @@
     <sys:String x:Key="Loc_v2rayShortId">Короткий ID (sid)</sys:String>
     <sys:String x:Key="Loc_v2rayShortIdHint">напр. 0123456789abcdef</sys:String>
     <sys:String x:Key="Loc_v2raySingBoxActive">Sing-Box активен</sys:String>
+    <sys:String x:Key="Loc_singboxRouteDns">Маршрутизировать DNS через Sing-Box</sys:String>
+    <sys:String x:Key="Loc_singboxMuxDesc">Объединять мультиплексированные TCP-потоки через исходящие подключения Sing-Box</sys:String>
+    <sys:String x:Key="Loc_singboxMuxProtocolLabel">Протокол Mux</sys:String>
+    <sys:String x:Key="Loc_singboxMuxPaddingLabel">Заполнение TLS/Mux</sys:String>
+    <sys:String x:Key="Loc_singboxFragmentLabel">Фрагментация TLS Sing-Box</sys:String>
+    <sys:String x:Key="Loc_singboxFragmentDesc">Разделять пакеты TLS ClientHello (только режим TLS; автоматически пропускается для REALITY)</sys:String>
+    <sys:String x:Key="Loc_singboxFragmentFallbackDelayLabel">Задержка отката фрагментации</sys:String>
+    <sys:String x:Key="Loc_singboxNoteXhttpAuto">Конфигурации XHTTP / SplitHTTP автоматически переключаются на Xray при запуске.</sys:String>
     <sys:String x:Key="Loc_v2raySni">SNI (Имя сервера)</sys:String>
     <sys:String x:Key="Loc_v2raySniHint">напр. speed.cloudflare.com или example.com</sys:String>
     <sys:String x:Key="Loc_v2rayTestAllLatency">Тест всех узлов</sys:String>
@@ -1220,5 +1228,29 @@
     <sys:String x:Key="Loc_foxyProxyChainedDisabledWarning">Внешний прокси Foxy работает только в обычном режиме Foxy и отключён в режимах Foxy over WARP / Foxy over V2Ray.</sys:String>
     <sys:String x:Key="Loc_upstreamProxyEnableDescFoxy">Направлять соединения Foxy через промежуточный прокси SOCKS5 или HTTP</sys:String>
     <sys:String x:Key="Loc_configListRemoveTimedOut">Удалить конфиги с таймаутом</sys:String>
+
+    <!-- Split Tunnel -->
+    <sys:String x:Key="Loc_Delete">Удалить</sys:String>
+    <sys:String x:Key="Loc_Rename">Переименовать</sys:String>
+    <sys:String x:Key="Loc_splitAddToMode">Добавить в этот режим</sys:String>
+    <sys:String x:Key="Loc_splitApplications">Приложения</sys:String>
+    <sys:String x:Key="Loc_splitBlock">Блокировать</sys:String>
+    <sys:String x:Key="Loc_splitBypass">Напрямую</sys:String>
+    <sys:String x:Key="Loc_splitDefaultOutbound">Маршрут по умолчанию</sys:String>
+    <sys:String x:Key="Loc_splitDomain">Домен</sys:String>
+    <sys:String x:Key="Loc_splitIpCidrShort">IP</sys:String>
+    <sys:String x:Key="Loc_splitModeEmpty">Здесь пока пусто</sys:String>
+    <sys:String x:Key="Loc_splitMoveNext">Переместить в следующий режим</sys:String>
+    <sys:String x:Key="Loc_splitProcess">Процесс</sys:String>
+    <sys:String x:Key="Loc_splitProfileCreate">Создать профиль</sys:String>
+    <sys:String x:Key="Loc_splitProfileNew">Имя нового профиля</sys:String>
+    <sys:String x:Key="Loc_splitRefresh">Обновить</sys:String>
+    <sys:String x:Key="Loc_splitRemoveAssignment">Убрать из этого профиля</sys:String>
+    <sys:String x:Key="Loc_splitThroughTunnel">Прокси</sys:String>
+    <sys:String x:Key="Loc_ApplyNewRouting">Применить новый маршрут?</sys:String>
+    <sys:String x:Key="Loc_ApplyNewRoutingBody">Переключиться на «{0}» и переподключиться, чтобы новый маршрут вступил в силу?
+
+Туннель на мгновение прервётся.</sys:String>
+    <sys:String x:Key="Loc_Thisprofileisfull">Этот профиль заполнен.</sys:String>
 </ResourceDictionary>
 

@@ -48,6 +48,8 @@ public enum ConnectionMethod
         VeepOverWarp = 19,
 
         PsiphonOverLantern = 20,
+
+        V2Ray = 21,
 }
 
 public sealed record ConnectionMethodOption(
@@ -62,9 +64,6 @@ public sealed record ConnectionMethodOption(
 
     public string Description => Loc.Of(EnglishDescription);
 
-    
-    
-    
     public Brush AccentBrush => OptionBrush.For(ColorHex);
 
     private static class OptionBrush
@@ -124,7 +123,6 @@ public static class ConnectionMethodExtensions
             IconKind: "Flash",
             ColorHex: "#8B5CF6"),
 
-        
         new("psiphon", "Psiphon",
             "CDN-fronting capable Psiphon core. Most resilient on heavily filtered networks.",
             GroupKey: "PSIPHON",
@@ -155,7 +153,6 @@ public static class ConnectionMethodExtensions
             IconKind: "ShieldLock",
             ColorHex: "#06B6D4"),
 
-        
         new("tor", "Tor",
             "The Tor network with optional bridges and pluggable transports.",
             GroupKey: "TOR",
@@ -174,16 +171,14 @@ public static class ConnectionMethodExtensions
             IconKind: "ShieldMoon",
             ColorHex: "#C084FC"),
 
-        
         new("shard", "SHARD",
             "Dedicated SHARD transport over Cloudflare with TLS fragmentation and cipher-suite pinning.",
             GroupKey: "SHARD",
             IconKind: "HubOutline",
             ColorHex: "#38BDF8"),
 
-        
         new("foxy", "Foxy",
-            "Firefox VPN: your Mozilla account's 50 GB allowance, tunnelled straight to a Fastly edge.",
+            "Firefox VPN: your Mozilla account, tunnelled straight to a Fastly edge.",
             GroupKey: "FOXY",
             IconKind: "Firefox",
             ColorHex: "#FF7139"),
@@ -200,7 +195,6 @@ public static class ConnectionMethodExtensions
             IconKind: "Firefox",
             ColorHex: "#FF7139"),
 
-        
         new("lantern", "Lantern",
             "Lantern's free server pool: Reality, Shadowsocks and Samizdat routes picked and "
           + "load-balanced by the Lantern daemon. Free and unlimited, tuned for Iran.",
@@ -215,7 +209,6 @@ public static class ConnectionMethodExtensions
             IconKind: "RadioTower",
             ColorHex: "#E11D48"),
 
-        
         new("veep", "Veep",
             "Veep free proxy pool: TLS-encrypted HTTP CONNECT proxies across 7 regions, auto-rotated.",
             GroupKey: "VEEP",
@@ -227,6 +220,12 @@ public static class ConnectionMethodExtensions
             GroupKey: "VEEP",
             IconKind: "ShieldCheck",
             ColorHex: "#3B82F6"),
+
+        new("v2ray", "V2Ray",
+            "Direct connection using your own V2Ray / Xray / Sing-box config (VLESS, VMess, Trojan, Shadowsocks, Hysteria2).",
+            GroupKey: "V2RAY",
+            IconKind: "EthernetCable",
+            ColorHex: "#10B981"),
     };
 
         public static string ToToken(this ConnectionMethod method) => method switch
@@ -252,6 +251,7 @@ public static class ConnectionMethodExtensions
         ConnectionMethod.LanternOverWarp => "lantern_over_warp",
         ConnectionMethod.Veep => "veep",
         ConnectionMethod.VeepOverWarp => "veep_over_warp",
+        ConnectionMethod.V2Ray => "v2ray",
         _ => "psiphon",
     };
 
@@ -289,14 +289,10 @@ public static class ConnectionMethodExtensions
             "lantern_over_warp" or "lanternoverwarp" or "lantern_warp" or "low" => ConnectionMethod.LanternOverWarp,
             "veep" or "vpeen" => ConnectionMethod.Veep,
             "veep_over_warp" or "veepoverwarp" or "veep_warp" or "vow" => ConnectionMethod.VeepOverWarp,
+            "v2ray" or "xray" or "singbox" or "sing_box" or "sing-box" => ConnectionMethod.V2Ray,
             "psiphon_over_tor" or "psiphonovertor" or "psiphon_tor" or "pot"
                 or "psiphon_over_shard" or "psiphonoovershard" or "psiphon_shard" or "pos" => ConnectionMethod.Psiphon,
 
-            
-            
-            
-            
-            
             "auto" or "automatic" or "best" or "smart" => ConnectionMethod.WireGuard,
 
             _ => ConnectionMethod.WireGuard,
@@ -348,7 +344,8 @@ public static class ConnectionMethodExtensions
                or ConnectionMethod.PsiphonOverFoxy;
 
         public static bool IsV2Ray(this ConnectionMethod method) =>
-        method is ConnectionMethod.PsiphonOverV2Ray
+        method is ConnectionMethod.V2Ray
+               or ConnectionMethod.PsiphonOverV2Ray
                or ConnectionMethod.TorOverV2Ray
                or ConnectionMethod.WarpOverV2Ray
                or ConnectionMethod.FoxyOverV2Ray;
@@ -392,10 +389,6 @@ public static class EngineProcessNames
 
         public const string Veep = "Se7enPro.Veep.exe";
 
-    
-    
-    
-    
     public const string TorPtLyrebird = "lyrebird.exe";
     public const string TorPtConjure = "conjure-client.exe";
 
@@ -448,7 +441,7 @@ public static class EngineProcessNames
                  {
                      System.IO.Path.Combine(
                          Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                         "Se7en"),
+                         BuildIdentity.AppFolderName),
                      System.IO.Path.Combine(AppContext.BaseDirectory, "Resources"),
                  })
         {

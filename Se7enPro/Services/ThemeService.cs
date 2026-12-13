@@ -9,18 +9,6 @@ namespace Se7enPro.Services;
 public sealed class ThemeService : IThemeService
 {
     
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     private string? _lastRequest;
     private BaseTheme? _applied;
 
@@ -36,8 +24,6 @@ public sealed class ThemeService : IThemeService
         if (_applied == baseTheme
             && string.Equals(_lastRequest, theme, StringComparison.OrdinalIgnoreCase))
         {
-            
-            
             
             return;
         }
@@ -217,7 +203,6 @@ public sealed class ThemeService : IThemeService
             app.Resources["Surface.ConnectCoreHoverBg"] = Brush(0xFF, 0x23, 0x27, 0x3A);
             app.Resources["Surface.ConnectCorePressedBg"] = Brush(0xFF, 0x15, 0x18, 0x27);
             app.Resources["TextOnConnectBrush"] = Brush(0xFF, 0xFF, 0xFF, 0xFF);
-            
             
             app.Resources["Surface.NavSelectedBg"] = Brush(0x33, 0x00, 0xD4, 0xFF);
             app.Resources["Surface.NavSelectedBorder"] = Brush(0x8C, 0x00, 0xD4, 0xFF);

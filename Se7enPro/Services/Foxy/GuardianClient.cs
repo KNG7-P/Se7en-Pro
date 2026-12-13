@@ -31,10 +31,11 @@ public sealed class GuardianClient : IDisposable
         _logger = logger;
         _cachedCountries = seedCountries;
 
+        var hasUpstream = !string.IsNullOrWhiteSpace(upstreamSocks) || proxyProvider?.Invoke() is not null;
         var handler = new SocketsHttpHandler
         {
             AllowAutoRedirect = true,
-            ConnectTimeout = TimeSpan.FromSeconds(15),
+            ConnectTimeout = TimeSpan.FromSeconds(hasUpstream ? 15 : 5),
             AutomaticDecompression = DecompressionMethods.All,
             PooledConnectionLifetime = TimeSpan.FromMinutes(2),
             ConnectCallback = FoxyNetwork.ConnectDirectWithDohFallbackAsync,
@@ -55,7 +56,10 @@ public sealed class GuardianClient : IDisposable
             handler.Proxy = null;
         }
 
-        _http = new HttpClient(handler, disposeHandler: true) { Timeout = TimeSpan.FromSeconds(20) };
+        _http = new HttpClient(handler, disposeHandler: true)
+        {
+            Timeout = TimeSpan.FromSeconds(hasUpstream ? 20 : 7),
+        };
     }
 
     public void Dispose()
@@ -73,14 +77,21 @@ public sealed class GuardianClient : IDisposable
     {
         try
         {
-            using var req = new HttpRequestMessage(HttpMethod.Post, GuardianBase + "/api/v1/fpn/activate");
-            req.Headers.UserAgent.ParseAdd(UserAgent);
-            req.Headers.Accept.ParseAdd("application/json");
-            req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + accessToken);
-            req.Content = new ByteArrayContent(Array.Empty<byte>());
-            req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-
-            using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+            using var resp = await SendActivateRequestAsync(GuardianBase + "/api/v1/fpn/activate", accessToken, ct)
+                .ConfigureAwait(false);
+            if (resp.StatusCode == HttpStatusCode.UnavailableForLegalReasons)
+            {
+                _logger.LogInformation("Guardian activate returned HTTP 451; retrying with doubled leading slash bypass.");
+                using var bypassResp = await SendActivateRequestAsync(
+                    GuardianBase + "//api/v1/fpn/activate", accessToken, ct).ConfigureAwait(false);
+                if (bypassResp.IsSuccessStatusCode)
+                {
+                    _logger.LogInformation("Activated Mozilla Guardian entitlement via HTTP 451 bypass.");
+                    return true;
+                }
+                _logger.LogWarning("Guardian activation (451 bypass) answered HTTP {Status}.", bypassResp.StatusCode);
+                return false;
+            }
             if (resp.IsSuccessStatusCode)
             {
                 _logger.LogInformation("Activated Mozilla Guardian entitlement.");
@@ -96,49 +107,81 @@ public sealed class GuardianClient : IDisposable
         }
     }
 
+    private async Task<HttpResponseMessage> SendActivateRequestAsync(
+        string url, string accessToken, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(url));
+        req.Headers.UserAgent.ParseAdd(UserAgent);
+        req.Headers.Accept.ParseAdd("application/json");
+        req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + accessToken);
+        req.Content = new ByteArrayContent(Array.Empty<byte>());
+        req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        return await _http.SendAsync(req, ct).ConfigureAwait(false);
+    }
+
     public Task<ProxyPassResult> FetchProxyPassAsync(string accessToken, CancellationToken ct = default) =>
         FetchProxyPassCoreAsync(accessToken, allowAutoActivate: true, ct);
 
     private async Task<ProxyPassResult> FetchProxyPassCoreAsync(
         string accessToken, bool allowAutoActivate, CancellationToken ct)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Get, GuardianBase + "/api/v1/fpn/token");
+        var resp = await SendProxyPassRequestAsync(GuardianBase + "/api/v1/fpn/token", accessToken, ct)
+            .ConfigureAwait(false);
+        try
+        {
+            if (resp.StatusCode == HttpStatusCode.UnavailableForLegalReasons)
+            {
+                _logger.LogInformation("Guardian /fpn/token returned HTTP 451; retrying with doubled leading slash bypass.");
+                resp.Dispose();
+                resp = await SendProxyPassRequestAsync(GuardianBase + "//api/v1/fpn/token", accessToken, ct)
+                    .ConfigureAwait(false);
+            }
+
+            if (resp.StatusCode == HttpStatusCode.TooManyRequests)
+                throw new FirefoxQuotaExceededException("Account monthly traffic quota exceeded.");
+
+            if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            {
+                if (allowAutoActivate)
+                {
+                    _logger.LogInformation("Guardian rejected the token; activating entitlement...");
+                    if (await ActivateAsync(accessToken, ct).ConfigureAwait(false))
+                        return await FetchProxyPassCoreAsync(accessToken, allowAutoActivate: false, ct)
+                            .ConfigureAwait(false);
+                }
+                throw new FirefoxAuthTokenInvalidException("Access token rejected by Mozilla Guardian.");
+            }
+
+            var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            resp.EnsureSuccessStatusCode();
+
+            using var doc = JsonDocument.Parse(json);
+            var token = doc.RootElement.GetProperty("token").GetString()
+                        ?? throw new InvalidOperationException("Proxy pass response had no token.");
+
+            var expiresAt = doc.RootElement.TryGetProperty("expires_at", out var e) && e.TryGetInt64(out var exp) && exp > 0
+                ? exp
+                : ExtractJwtExpiry(token) ?? (DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 900);
+
+            return new ProxyPassResult(token, expiresAt,
+                ReadQuotaHeader(resp, "X-Quota-Limit"),
+                ReadQuotaHeader(resp, "X-Quota-Remaining"),
+                ReadQuotaHeader(resp, "X-Quota-Reset"));
+        }
+        finally
+        {
+            resp.Dispose();
+        }
+    }
+
+    private async Task<HttpResponseMessage> SendProxyPassRequestAsync(
+        string url, string accessToken, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, new Uri(url));
         req.Headers.UserAgent.ParseAdd(UserAgent);
         req.Headers.Accept.ParseAdd("application/json");
         req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + accessToken);
-
-        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
-
-        if (resp.StatusCode == HttpStatusCode.TooManyRequests)
-            throw new FirefoxQuotaExceededException("Account monthly traffic quota exceeded.");
-
-        if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-        {
-            if (allowAutoActivate)
-            {
-                _logger.LogInformation("Guardian rejected the token; activating entitlement...");
-                if (await ActivateAsync(accessToken, ct).ConfigureAwait(false))
-                    return await FetchProxyPassCoreAsync(accessToken, allowAutoActivate: false, ct)
-                        .ConfigureAwait(false);
-            }
-            throw new FirefoxAuthTokenInvalidException("Access token rejected by Mozilla Guardian.");
-        }
-
-        var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        resp.EnsureSuccessStatusCode();
-
-        using var doc = JsonDocument.Parse(json);
-        var token = doc.RootElement.GetProperty("token").GetString()
-                    ?? throw new InvalidOperationException("Proxy pass response had no token.");
-
-        var expiresAt = doc.RootElement.TryGetProperty("expires_at", out var e) && e.TryGetInt64(out var exp) && exp > 0
-            ? exp
-            : ExtractJwtExpiry(token) ?? (DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 900);
-
-        return new ProxyPassResult(token, expiresAt,
-            ReadQuotaHeader(resp, "X-Quota-Limit"),
-            ReadQuotaHeader(resp, "X-Quota-Remaining"),
-            ReadQuotaHeader(resp, "X-Quota-Reset"));
+        return await _http.SendAsync(req, ct).ConfigureAwait(false);
     }
 
     private static long? ReadQuotaHeader(HttpResponseMessage resp, string name) =>
@@ -337,7 +380,7 @@ public sealed class GuardianClient : IDisposable
         Country("Germany", "DE", "Germany", "MUC", "muc139.m1.fastly-masque.net"),
         Country("Ghana", "GH", "Ghana", "ACC", "acc96.m1.fastly-masque.net"),
         Country("Ireland", "IE", "Ireland", "DUB", "dub43.m1.fastly-masque.net"),
-        Country("Italy", "IT", "Italy", "MXP", "mxp69.m1.fastly-masque.net"),
+        Country("Italy", "IT", "Italy", "LIME", "lime121.m1.fastly-masque.net"),
         Country("Japan", "JP", "Japan", "RJTF", "rjtf770.m1.fastly-masque.net"),
         Country("Korea", "KR", "Korea", "ICN", "icn145.m1.fastly-masque.net"),
         Country("Malaysia", "MY", "Malaysia", "KUL", "kul98.m1.fastly-masque.net"),

@@ -10,11 +10,6 @@ namespace Se7enPro.Services;
 public static class AdminElevation
 {
     
-    
-    
-    
-    
-    
     private static readonly Lazy<bool> _isAdministrator = new(() =>
     {
         try
@@ -73,7 +68,7 @@ public static class AdminElevation
         }
     }
 
-    public static bool TryRestartElevated()
+    public static bool TryRestartElevated(bool allowUntrustedPath = false)
     {
         try
         {
@@ -81,7 +76,7 @@ public static class AdminElevation
                           ?? Process.GetCurrentProcess().MainModule?.FileName;
             if (string.IsNullOrEmpty(exePath)) return false;
 
-            if (!IsTrustedInstallPath(exePath))
+            if (!allowUntrustedPath && !IsTrustedInstallPath(exePath))
             {
                 System.Diagnostics.Debug.WriteLine(
                     $"[elevation] refusing to elevate a binary outside Program Files: {exePath}");
@@ -95,12 +90,9 @@ public static class AdminElevation
                 Verb = "runas",
                 WorkingDirectory = AppContext.BaseDirectory,
                 
-                
-                
                 Arguments = BuildForwardedArguments(),
             };
 
-            
             ReleaseMutexAction?.Invoke();
 
             Process? p = null;
@@ -117,9 +109,6 @@ public static class AdminElevation
 
             if (p is not null)
             {
-                
-                
-                
                 
                 ShutdownAppAction?.Invoke();
                 return true;

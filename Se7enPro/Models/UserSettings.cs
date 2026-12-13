@@ -57,10 +57,6 @@ public sealed class UserSettings
     [JsonPropertyName("upstreamProxy")]
     public string UpstreamProxy { get; set; } = "";
 
-    
-    
-    
-    
     [JsonPropertyName("upstreamProxyEnabled")]
     public bool UpstreamProxyEnabled { get; set; } = true;
 
@@ -132,21 +128,9 @@ public sealed class UserSettings
     [JsonPropertyName("lanProxyPassword")]
     public string LanProxyPassword { get; set; } = "";
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     [JsonPropertyName("connectionMethod")]
     public string ConnectionMethod { get; set; } = "wireguard";
 
-    
-    
     [JsonPropertyName("lanternRegion")]
     public string LanternRegion { get; set; } = "auto";
 
@@ -159,7 +143,6 @@ public sealed class UserSettings
     [JsonPropertyName("aetherProtocol")]
     public string AetherProtocol { get; set; } = "masque";
 
-    
     [JsonPropertyName("aetherScanMode")]
     public string AetherScanMode { get; set; } = "turbo";
 
@@ -175,8 +158,6 @@ public sealed class UserSettings
     [JsonPropertyName("aetherScanModeWarp")]
     public string AetherScanModeWarp { get; set; } = "turbo";
 
-    
-    
     [JsonPropertyName("aetherNoize")]
     public string AetherNoize { get; set; } = "balanced";
 
@@ -192,7 +173,6 @@ public sealed class UserSettings
     [JsonPropertyName("aetherNoizeWarp")]
     public string AetherNoizeWarp { get; set; } = "balanced";
 
-    
     [JsonPropertyName("aetherIpVersion")]
     public string AetherIpVersion { get; set; } = "4";
 
@@ -208,18 +188,14 @@ public sealed class UserSettings
     [JsonPropertyName("aetherIpVersionWarp")]
     public string AetherIpVersionWarp { get; set; } = "4";
 
-    
-    
     [JsonPropertyName("aetherManualPeer")]
     public string AetherManualPeer { get; set; } = "";
 
     [JsonPropertyName("aetherGoolMode")]
     public string AetherGoolMode { get; set; } = "masque";
 
-
     [JsonPropertyName("aetherTlsVerify")]
     public bool AetherTlsVerify { get; set; } = false;
-
 
     [JsonPropertyName("aetherTlsCiphers")]
     public string AetherTlsCiphers { get; set; } = "";
@@ -263,6 +239,12 @@ public sealed class UserSettings
     [JsonPropertyName("aetherMasqueSni")]
     public string AetherMasqueSni { get; set; } = "";
 
+    [JsonPropertyName("aetherHandshakeVia")]
+    public string AetherHandshakeVia { get; set; } = "";
+
+    [JsonPropertyName("aetherGoolNat64")]
+    public string AetherGoolNat64 { get; set; } = "";
+
     [JsonPropertyName("aetherUpstreamProxy")]
     public string AetherUpstreamProxy { get; set; } = "";
 
@@ -296,21 +278,18 @@ public sealed class UserSettings
     [JsonPropertyName("aetherEndpointWarp")]
     public string AetherEndpointWarp { get; set; } = "";
 
-    
     [JsonPropertyName("aetherWiwOuterPeer")]
     public string AetherWiwOuterPeer { get; set; } = "";
 
     [JsonPropertyName("aetherWiwInnerPeer")]
     public string AetherWiwInnerPeer { get; set; } = "";
 
-    
     [JsonPropertyName("aetherMimOuterPeer")]
     public string AetherMimOuterPeer { get; set; } = "";
 
     [JsonPropertyName("aetherMimInnerPeer")]
     public string AetherMimInnerPeer { get; set; } = "";
 
-    
     [JsonPropertyName("aetherExitLoc")]
     public string AetherExitLoc { get; set; } = "";
 
@@ -326,12 +305,9 @@ public sealed class UserSettings
     [JsonPropertyName("aetherExitLocWarp")]
     public string AetherExitLocWarp { get; set; } = "";
 
-    
-    
     [JsonPropertyName("aetherCacheEdges")]
     public bool AetherCacheEdges { get; set; } = true;
 
-    
     [JsonPropertyName("chainedOuterTransport")]
     public string ChainedOuterTransport { get; set; } = "auto";
 
@@ -350,25 +326,12 @@ public sealed class UserSettings
     [JsonPropertyName("chainedVeepOuterTransport")]
     public string ChainedVeepOuterTransport { get; set; } = "auto";
 
-    
     [JsonPropertyName("chainedSubMode")]
     public string ChainedSubMode { get; set; } = "psiphon_warp";
 
-    
-    
-    
-    
-    
-    
-    
     [JsonPropertyName("aetherEch")]
     public bool AetherEch { get; set; }
 
-    
-    
-    
-    
-    
     [JsonPropertyName("aetherMasqueTransport")]
     public string AetherMasqueTransport
     {
@@ -393,46 +356,36 @@ public sealed class UserSettings
     }
     private bool _aetherMasqueQuic = false;
 
-    
     [JsonPropertyName("aetherFragment")]
     public bool AetherFragment { get; set; } = false;
 
-    
     [JsonPropertyName("aetherFragmentSize")]
     public string AetherFragmentSize { get; set; } = "16-32";
 
     [JsonPropertyName("aetherFragmentDelay")]
     public string AetherFragmentDelay { get; set; } = "2-10";
 
-    
     [JsonPropertyName("torExitCountry")]
     public string TorExitCountry { get; set; } = "auto";
 
-    
-    
     [JsonPropertyName("torBridges")]
     public string TorBridges { get; set; } = "";
 
-    
-    
-    
-    
-    
     [JsonPropertyName("splitTunnelEnabled")]
     public bool SplitTunnelEnabled { get; set; }
 
-    
-    
-    
-    
-    
-    [JsonPropertyName("splitTunnelMode")]
-    public string SplitTunnelMode { get; set; } = "exclude";
+    [JsonPropertyName("splitTunnelProfiles")]
+    public List<SplitTunnelProfile> SplitTunnelProfiles { get; set; } = new();
 
-    [JsonPropertyName("splitTunnelEntries")]
-    public List<SplitTunnelEntry> SplitTunnelEntries { get; set; } = new();
+    [JsonPropertyName("activeSplitTunnelProfileId")]
+    public string ActiveSplitTunnelProfileId { get; set; } = "";
 
-    
+    [JsonPropertyName("splitTunnelDefaultOutbound")]
+    public string SplitTunnelDefaultOutbound { get; set; } = "proxy";
+
+    [JsonPropertyName("activeSplitTunnelProfile")]
+    public string ActiveSplitTunnelProfile { get; set; } = "tunnel";
+
     [JsonPropertyName("shardCustomCfIp")]
     public string ShardCustomCfIp { get; set; } = "";
 
@@ -450,8 +403,6 @@ public sealed class UserSettings
 
     [JsonPropertyName("shadowsocksMethod")]
     public string ShadowsocksMethod { get; set; } = "2022-blake3-aes-128-gcm";
-
-    
 
     [JsonPropertyName("firefoxAccounts")]
     public ObservableCollection<FirefoxAccountInfo> FirefoxAccounts { get; set; } = new();
@@ -489,10 +440,23 @@ public sealed class UserSettings
     [JsonPropertyName("firefoxCustomProxyPassword")]
     public string FirefoxCustomProxyPassword { get; set; } = "";
 
-    
+    [JsonPropertyName("firefox_hello_split_mode")]
+    public string FirefoxHelloSplitMode { get; set; } = "auto";
+
+    [JsonPropertyName("firefox_ip_version")]
+    public string FirefoxIpVersion { get; set; } = "auto";
+
+    [JsonPropertyName("firefox_custom_edge")]
+    public string FirefoxCustomEdge { get; set; } = "";
+
+    [JsonPropertyName("firefoxMtu")]
+    public int FirefoxMtu { get; set; } = 1280;
+
+    [JsonPropertyName("firefoxAutoScanMtu")]
+    public bool FirefoxAutoScanMtu { get; set; } = true;
+
     [JsonPropertyName("v2rayCore")]
     public string V2RayCore { get; set; } = "xray";
-
 
     [JsonPropertyName("customDnsUdp")]
     public string CustomDnsUdp { get; set; } = "";
@@ -567,6 +531,24 @@ public sealed class UserSettings
 
     [JsonPropertyName("settingsSchemaVersion")]
     public int SettingsSchemaVersion { get; set; }
+
+    [JsonPropertyName("windowLeft")]
+    public double? WindowLeft { get; set; }
+
+    [JsonPropertyName("windowTop")]
+    public double? WindowTop { get; set; }
+
+    [JsonPropertyName("windowWidth")]
+    public double? WindowWidth { get; set; }
+
+    [JsonPropertyName("windowHeight")]
+    public double? WindowHeight { get; set; }
+
+    [JsonPropertyName("windowMaximized")]
+    public bool WindowMaximized { get; set; }
+
+    [JsonPropertyName("sidebarCompact")]
+    public bool? SidebarCompact { get; set; }
 
     [JsonPropertyName("aetherMtuMasque")]
     public int AetherMtuMasque { get; set; } = 1280;
@@ -684,6 +666,21 @@ public sealed class V2RayConfigEntry
     [JsonPropertyName("enableFragment")]
     public bool? EnableFragment { get; set; }
 
+    [JsonPropertyName("password")]
+    public string? Password { get; set; }
+
+    [JsonPropertyName("fingerprint")]
+    public string? Fingerprint { get; set; }
+
+    [JsonPropertyName("alpn")]
+    public string? Alpn { get; set; }
+
+    [JsonPropertyName("allowInsecure")]
+    public bool AllowInsecure { get; set; }
+
+    [JsonPropertyName("encryption")]
+    public string? Encryption { get; set; }
+
     [JsonPropertyName("isActive")]
     public bool IsActive { get; set; }
 
@@ -704,15 +701,20 @@ public sealed class V2RayConfigEntry
         ShortId = ShortId,
         Flow = Flow,
         EnableFragment = EnableFragment,
+        Password = Password,
+        Fingerprint = Fingerprint,
+        Alpn = Alpn,
+        AllowInsecure = AllowInsecure,
+        Encryption = Encryption,
         IsActive = IsActive,
     };
 }
 
-public sealed class SplitTunnelEntry
+internal sealed class LegacySplitTunnelEntry
 {
-    [JsonPropertyName("kind")]
+    [System.Text.Json.Serialization.JsonPropertyName("kind")]
     public string Kind { get; set; } = "domain";
 
-    [JsonPropertyName("value")]
+    [System.Text.Json.Serialization.JsonPropertyName("value")]
     public string Value { get; set; } = "";
 }

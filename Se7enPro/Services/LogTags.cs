@@ -39,7 +39,7 @@ public static class LogTags
         var m when m.IsAether() => Aether,
         ConnectionMethod.Tor => Tor,
         ConnectionMethod.Shard => Shard,
-        ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.TorOverV2Ray => V2Ray,
+        ConnectionMethod.V2Ray or ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.TorOverV2Ray => V2Ray,
         ConnectionMethod.PsiphonOverWarp or ConnectionMethod.TorOverWarp => Chain,
         ConnectionMethod.PsiphonOverFoxy => Chain,
         ConnectionMethod.PsiphonOverLantern => Chain,

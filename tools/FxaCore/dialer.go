@@ -27,24 +27,28 @@ const (
 var (
 	knownMozillaIPs = map[string][]netip.Addr{
 		"api.accounts.firefox.com": {
+			netip.MustParseAddr("146.75.77.91"),
 			netip.MustParseAddr("151.101.1.91"),
 			netip.MustParseAddr("151.101.65.91"),
 			netip.MustParseAddr("151.101.129.91"),
 			netip.MustParseAddr("151.101.193.91"),
 		},
 		"accounts.firefox.com": {
+			netip.MustParseAddr("146.75.77.91"),
 			netip.MustParseAddr("151.101.1.91"),
 			netip.MustParseAddr("151.101.65.91"),
 			netip.MustParseAddr("151.101.129.91"),
 			netip.MustParseAddr("151.101.193.91"),
 		},
 		"vpn.mozilla.org": {
+			netip.MustParseAddr("146.75.77.91"),
 			netip.MustParseAddr("151.101.1.91"),
 			netip.MustParseAddr("151.101.65.91"),
 			netip.MustParseAddr("151.101.129.91"),
 			netip.MustParseAddr("151.101.193.91"),
 		},
 		"firefox.settings.services.mozilla.com": {
+			netip.MustParseAddr("146.75.77.91"),
 			netip.MustParseAddr("34.107.243.141"),
 			netip.MustParseAddr("35.244.209.117"),
 		},
@@ -115,10 +119,6 @@ func resolveHostAddrs(ctx context.Context, host string) ([]netip.Addr, error) {
 		return []netip.Addr{addr.Unmap()}, nil
 	}
 
-	if pinned, ok := knownMozillaIPs[strings.ToLower(strings.TrimSpace(host))]; ok {
-		return orderByHealth(pinned), nil
-	}
-
 	dohCh := make(chan []netip.Addr, 1)
 	sysCh := make(chan []netip.Addr, 1)
 
@@ -134,6 +134,9 @@ func resolveHostAddrs(ctx context.Context, host string) ([]netip.Addr, error) {
 	}
 	if sys := <-sysCh; len(sys) > 0 {
 		return orderByHealth(sys), nil
+	}
+	if pinned, ok := knownMozillaIPs[strings.ToLower(strings.TrimSpace(host))]; ok {
+		return orderByHealth(pinned), nil
 	}
 	return nil, fmt.Errorf("no clean DNS addresses for %s", host)
 }

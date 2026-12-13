@@ -3,6 +3,7 @@
     <FontFamily x:Key="UI.FontFamily">Inter, Segoe UI, sans-serif</FontFamily>
     <FontFamily x:Key="BrandFont">Inter, Segoe UI, sans-serif</FontFamily>
     <FontFamily x:Key="UI.MonoFontFamily">JetBrains Mono, Consolas, monospace</FontFamily>
+    <FlowDirection x:Key="UI.FlowDirection">LeftToRight</FlowDirection>
 
     <Color x:Key="Brand.Bg">#FF080A12</Color>
     <Color x:Key="Brand.BgDeep">#FF04050A</Color>

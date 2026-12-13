@@ -55,8 +55,6 @@ public sealed class SystemProxyService : ISystemProxyService
                     ProxyServer = key.GetValue("ProxyServer") as string ?? "",
                     ProxyOverride = key.GetValue("ProxyOverride") as string ?? "",
 
-
-
                     AutoConfigUrl = key.GetValue("AutoConfigURL") as string ?? "",
                 };
                 WriteBackup(backup);
@@ -77,9 +75,6 @@ public sealed class SystemProxyService : ISystemProxyService
 
             key.SetValue("ProxyOverride", bypassList, RegistryValueKind.String);
 
-            
-            
-            
             try { key.DeleteValue("AutoConfigURL", throwOnMissingValue: false); } catch { }
 
             NotifyWinINet();
@@ -119,7 +114,6 @@ public sealed class SystemProxyService : ISystemProxyService
                     key.SetValue("ProxyOverride", backup.ProxyOverride, RegistryValueKind.String);
                 }
 
-                
                 if (string.IsNullOrEmpty(backup.AutoConfigUrl))
                 {
                     try { key.DeleteValue("AutoConfigURL", throwOnMissingValue: false); } catch { }
@@ -215,7 +209,7 @@ public sealed class SystemProxyService : ISystemProxyService
 
     private static string BackupPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Se7en",
+        BuildIdentity.AppFolderName,
         "proxy-backup.json");
 
     private static string LegacyBackupPath => Path.Combine(

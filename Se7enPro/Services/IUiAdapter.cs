@@ -8,20 +8,15 @@ namespace Se7enPro.Services;
 public interface IUiAdapter
 {
     
-
         bool CheckAccess();
 
         void Post(Action action);
 
         void Invoke(Action action);
 
-    
-
     void SetClipboard(string text);
 
         Task<string?> GetClipboardTextAsync();
-
-    
 
         Task<bool> ConfirmAsync(string title, string message);
 
@@ -30,8 +25,6 @@ public interface IUiAdapter
         Task<IReadOnlyList<string>> PickApplicationsAsync();
 
         Task<bool> ConfirmElevationAsync();
-
-    
 
     void MinimizeMainWindow();
 

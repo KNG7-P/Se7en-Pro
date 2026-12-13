@@ -30,9 +30,6 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
     private int _outerSocksPort;
     private int _outerV2RaySocksPort;
 
-    
-    
-    
     private const int ChainedTorInnerBudgetSec = 200;
     private const int ChainedPsiphonInnerBudgetSec = 320;
     private const int ChainedFoxyInnerBudgetSec = 150;
@@ -48,17 +45,12 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
     private volatile bool _hasBeenConnected;
     private volatile bool _stepOneComplete;
 
-    
-    
-    
-    
     private static readonly object _outerOverridesLock = new();
     private static int? _outerSocksPortOverride;
     private static ConnectionMethod? _outerMethodOverride;
     private static string? _outerSocks5ProxyOverride;
     private static string? _outerUpstreamProxyUrlOverride;
     
-
     public ChainedEngine(
         ILogger<ChainedEngine> logger,
         ISettingsService settings,
@@ -241,12 +233,6 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
                 return;
             }
 
-            
-            
-            
-            
-            
-
             if (_method is ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.TorOverV2Ray
                         or ConnectionMethod.WarpOverV2Ray or ConnectionMethod.FoxyOverV2Ray)
             {
@@ -258,7 +244,6 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
                     _ => "Psiphon"
                 };
 
-                
                 var activeConfig = _v2ray.ResolveActiveConfig();
                 if (activeConfig == null)
                 {
@@ -268,10 +253,6 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
                     return;
                 }
 
-                
-                
-                
-                
                 if (string.IsNullOrWhiteSpace(activeConfig.Address))
                 {
                     Log($"Cannot start chained {v2rayInnerName} over V2Ray: the selected node"
@@ -286,12 +267,6 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
                 var hopTransport = HopTransport(activeConfig);
                 Log($"Starting multi-hop chained session ({v2rayInnerName} over V2Ray), outer hop {hopTransport}...");
 
-                
-                
-                
-                
-                
-                
                 if (_method == ConnectionMethod.TorOverV2Ray && IsPlaintextHop(activeConfig))
                 {
                     Log($"\"{nodeName}\" carries the chain unencrypted ({hopTransport}), so Tor's relay"
@@ -339,14 +314,6 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
                     return;
                 }
 
-                
-                
-                
-                
-                
-                
-                
-                
                 var v2rayOk = await VerifyOuterEgressAsync(socksPort, nodeName, hopTransport, ct);
                 if (!v2rayOk)
                 {
@@ -462,7 +429,6 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
             Log($"Starting multi-hop chained session ({label})...");
             SetProgress(10, $"{OuterLegName} [1/2]: Connecting...");
 
-            
             var outerTransport = isTor
                 ? (!string.IsNullOrWhiteSpace(_settings.Settings.ChainedTorOuterTransport)
                     ? _settings.Settings.ChainedTorOuterTransport
@@ -510,20 +476,10 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
             AetherEngine.SocksPortOverride = _outerSocksPort;
             AetherEngine.MethodOverride = targetMethod;
             
-            
-            
-            
-            
             AetherEngine.UpstreamProxyOverride = "";
             Log($"Starting outer WARP transport ({targetMethod.ToDisplayName()})...");
             await _outer.StartAsync();
 
-            
-            
-            
-            
-            
-            
             var outerBudgetSec = GetAetherOuterTimeoutSeconds();
             var maxWait = (int)Math.Ceiling(outerBudgetSec * 1000.0 / 500.0);
             var outerConnected = false;
@@ -532,15 +488,8 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
                 if (_outer.State == ConnectionState.Connected)
                 {
                     
-                    
-                    
                     if (await ProbeOuterSocksReadyAsync(_outerSocksPort, ct))
                     {
-                        
-                        
-                        
-                        
-                        
                         
                         var verified = await VerifyOuterEgressAsync(_outerSocksPort, OuterLegName, targetMethod.ToDisplayName(), ct);
                         if (verified && _outer.State == ConnectionState.Connected)
@@ -552,7 +501,6 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
                 }
                 if (_outer.State is ConnectionState.Error or ConnectionState.Disconnected)
                 {
-                    
                     
                     var graceUntil = DateTime.UtcNow.AddSeconds(6);
                     while (DateTime.UtcNow < graceUntil && !ct.IsCancellationRequested)
@@ -568,7 +516,6 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
                 await Task.Delay(500, ct);
             }
 
-            
             if (!outerConnected && outerTransport == "auto" && !ct.IsCancellationRequested)
             {
                 var fallbackMethod = targetMethod == ConnectionMethod.WireGuard
@@ -627,7 +574,6 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
             Log("Outer WARP tunnel established and verified. Starting inner leg through WARP...");
             SetProgress(50, $"{OuterLegName} connected (1/2) -> Connecting to {innerName} (2/2)...");
 
-            
             var outerHttpPort = _outer.HttpProxyPort;
             lock (_outerOverridesLock)
             {
@@ -668,8 +614,6 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
                 await StartInnerPsiphonAsync();
             }
 
-            
-            
             var innerBudgetSec = isTor
                 ? ChainedTorInnerBudgetSec
                 : isFoxy ? ChainedFoxyInnerBudgetSec
@@ -744,12 +688,6 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
         }
         finally
         {
-            
-            
-            
-            
-            
-            
             
             try { _gate.Release(); } catch { }
         }
@@ -1073,7 +1011,6 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
             TunnelCoreManager.UpstreamProxyUrlOverride = null;
             TorEngine.Socks5ProxyOverride = null;
             
-            
             _tor.ReadyTimeoutOverride = null;
             AetherEngine.SocksPortOverride = null;
             AetherEngine.MethodOverride = null;
@@ -1238,8 +1175,6 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
             _eventDetachActions.Add(() => engine.ConnectProgressChanged -= progressHandler);
         }
     }
-
-    
 
     private double GetAetherOuterTimeoutSeconds()
     {

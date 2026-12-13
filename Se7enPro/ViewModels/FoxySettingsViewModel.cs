@@ -16,14 +16,13 @@ namespace Se7enPro.ViewModels;
 
 public sealed partial class FoxySettingsViewModel : ObservableObject
 {
-    private static readonly TimeSpan AutoRefreshInterval = TimeSpan.FromMinutes(5);
-
     private readonly ISettingsService _settings;
     private readonly FoxyAccountService _accountService;
     private DateTime _lastRefreshUtc = DateTime.MinValue;
     private bool _isRefreshingAll;
     private bool _suppressSave;
     private CancellationTokenSource? _saveDebounceCts;
+    private CancellationTokenSource? _pingCts;
 
     private ObservableCollection<FirefoxAccountInfo> _accounts;
 
@@ -38,6 +37,7 @@ public sealed partial class FoxySettingsViewModel : ObservableObject
 
         _settings.SettingsChanged += OnSettingsChanged;
 
+        PopulateLocations(GuardianClient.GetBuiltInFallbackCountries());
         SyncActiveFlags();
         LoadFromSettings();
     }
@@ -47,6 +47,151 @@ public sealed partial class FoxySettingsViewModel : ObservableObject
         new("socks5", "SOCKS5 Proxy (Recommended)"),
         new("http", "HTTP / HTTPS Proxy"),
     };
+
+    public ObservableCollection<SettingOptionItem> HelloSplitOptions { get; } = new()
+    {
+        new("auto", "Auto (Recommended)"),
+        new("sni", "SNI Split"),
+        new("record", "TLS Record Split"),
+        new("first-byte", "First Byte Split"),
+        new("off", "Off (Standard TLS)"),
+    };
+
+    public ObservableCollection<SettingOptionItem> IpVersionOptions { get; } = new()
+    {
+        new("auto", "Auto"),
+        new("ipv4", "IPv4 Only"),
+        new("ipv6_first", "IPv6 First"),
+        new("ipv6", "IPv6 Only"),
+    };
+
+    public ObservableCollection<FoxyLocationItem> Locations { get; } = new();
+
+    [ObservableProperty]
+    private string _helloSplitMode = "auto";
+
+    partial void OnHelloSplitModeChanged(string value)
+    {
+        var normalized = FoxyNetwork.NormalizeHelloSplitMode(value);
+        if (!string.Equals(value, normalized, StringComparison.Ordinal))
+        {
+            _helloSplitMode = normalized;
+            OnPropertyChanged(nameof(HelloSplitMode));
+        }
+        if (_suppressSave) return;
+        _settings.Settings.FirefoxHelloSplitMode = normalized;
+        ApplyAntiCensorshipToNetwork();
+        ScheduleSave();
+    }
+
+    [ObservableProperty]
+    private string _ipVersion = "auto";
+
+    partial void OnIpVersionChanged(string value)
+    {
+        var normalized = FoxyNetwork.NormalizeIpVersion(value);
+        if (!string.Equals(value, normalized, StringComparison.Ordinal))
+        {
+            _ipVersion = normalized;
+            OnPropertyChanged(nameof(IpVersion));
+        }
+        if (_suppressSave) return;
+        _settings.Settings.FirefoxIpVersion = normalized;
+        ApplyAntiCensorshipToNetwork();
+        ScheduleSave();
+    }
+
+    [ObservableProperty]
+    private string _customEdge = "";
+
+    partial void OnCustomEdgeChanged(string value)
+    {
+        if (_suppressSave) return;
+        _settings.Settings.FirefoxCustomEdge = value?.Trim() ?? "";
+        ApplyAntiCensorshipToNetwork();
+        ScheduleSave();
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsNotPingingLocations))]
+    private bool _isPingingLocations;
+
+    public bool IsNotPingingLocations => !IsPingingLocations;
+
+    [ObservableProperty]
+    private bool _isRefreshingLocations;
+
+    [ObservableProperty]
+    private string _pingStatusText = "";
+
+    private void ApplyAntiCensorshipToNetwork() =>
+        FoxyNetwork.ApplyAntiCensorshipSettings(HelloSplitMode, IpVersion, CustomEdge);
+
+    private bool _normalizingFoxyMtu;
+
+    [ObservableProperty]
+    private string _foxyMtu = "1280";
+
+    partial void OnFoxyMtuChanged(string value)
+    {
+        if (_normalizingFoxyMtu) return;
+        var parsed = int.TryParse((value ?? "").Trim(), out var mtu);
+        mtu = Math.Clamp(parsed ? mtu : 1280, 576, 1460);
+        if (!_suppressSave)
+        {
+            _settings.Settings.FirefoxMtu = mtu;
+            ScheduleSave();
+        }
+        if ((value ?? "").Trim() != mtu.ToString())
+        {
+            _normalizingFoxyMtu = true;
+            try { FoxyMtu = mtu.ToString(); }
+            finally { _normalizingFoxyMtu = false; }
+        }
+    }
+
+    [ObservableProperty]
+    private bool _foxyAutoScanMtu = true;
+
+    partial void OnFoxyAutoScanMtuChanged(bool value)
+    {
+        if (_suppressSave) return;
+        _settings.Settings.FirefoxAutoScanMtu = value;
+        ScheduleSave();
+    }
+
+    [ObservableProperty]
+    private bool _isScanningFoxyMtu;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFoxyMtuStatus))]
+    private string _foxyMtuStatus = "";
+
+    public bool HasFoxyMtuStatus => FoxyMtuStatus.Length > 0;
+
+    [RelayCommand]
+    private async Task ScanFoxyMtuAsync()
+    {
+        if (IsScanningFoxyMtu) return;
+        IsScanningFoxyMtu = true;
+        FoxyMtuStatus = "";
+        try
+        {
+            var best = await MtuProbe.FindBestTunnelMtuAsync(196, 576, 1460);
+            if (best is int mtu)
+            {
+                FoxyMtu = mtu.ToString();
+            }
+            else
+            {
+                FoxyMtuStatus = Loc.Of("No reply — ICMP may be blocked. Enter the MTU manually.");
+            }
+        }
+        finally
+        {
+            IsScanningFoxyMtu = false;
+        }
+    }
 
     public bool IsDirectFoxyOnly => FoxyNetwork.IsDirectFoxyOnly(_settings.Settings);
     public bool IsChainedFoxyMode => !IsDirectFoxyOnly;
@@ -153,11 +298,18 @@ public sealed partial class FoxySettingsViewModel : ObservableObject
             CustomProxyPort = (s.FirefoxCustomProxyPort is > 0 and <= 65535 ? s.FirefoxCustomProxyPort : 1080).ToString();
             CustomProxyUsername = s.FirefoxCustomProxyUsername ?? "";
             CustomProxyPassword = s.FirefoxCustomProxyPassword ?? "";
+            HelloSplitMode = FoxyNetwork.NormalizeHelloSplitMode(s.FirefoxHelloSplitMode);
+            IpVersion = FoxyNetwork.NormalizeIpVersion(s.FirefoxIpVersion);
+            CustomEdge = s.FirefoxCustomEdge ?? "";
+            FoxyMtu = (s.FirefoxMtu is >= 576 and <= 1460 ? s.FirefoxMtu : 1280).ToString();
+            FoxyAutoScanMtu = s.FirefoxAutoScanMtu;
+            FoxyMtuStatus = "";
         }
         finally
         {
             _suppressSave = false;
         }
+        ApplyAntiCensorshipToNetwork();
         RefreshAccountsFromSettings();
         RefreshMethodAvailability();
     }
@@ -337,12 +489,7 @@ public sealed partial class FoxySettingsViewModel : ObservableObject
         SyncActiveFlags();
     }
 
-    public async Task RefreshIfStaleAsync()
-    {
-        if (!HasAccounts) return;
-        if (DateTime.UtcNow - _lastRefreshUtc < AutoRefreshInterval) return;
-        await RefreshAllQuotasAsync();
-    }
+    public Task RefreshIfStaleAsync() => Task.CompletedTask;
 
     [RelayCommand]
     private async Task AddAccountAsync()
@@ -351,9 +498,9 @@ public sealed partial class FoxySettingsViewModel : ObservableObject
         if (Application.Current?.MainWindow is { } owner) dialog.Owner = owner;
         if (dialog.ShowDialog() != true || dialog.Result is null) return;
 
-        var account = _accountService.StoreAccount(dialog.Result);
+        _accountService.StoreAccount(dialog.Result);
         SyncActiveFlags();
-        await RefreshQuotaAsync(account);
+        await Task.CompletedTask;
     }
 
     [RelayCommand]
@@ -435,4 +582,202 @@ public sealed partial class FoxySettingsViewModel : ObservableObject
             account.IsActive = string.Equals(account.Id, activeId, StringComparison.Ordinal);
         }
     }
+
+    private void PopulateLocations(System.Collections.Generic.IReadOnlyList<VpnCountry> countries)
+    {
+        var existingPings = Locations.ToDictionary(l => l.Code, l => l.PingMs, StringComparer.OrdinalIgnoreCase);
+        Locations.Clear();
+        foreach (var country in countries)
+        {
+            var item = new FoxyLocationItem(country);
+            if (existingPings.TryGetValue(country.Code, out var ping))
+                item.PingMs = ping;
+            Locations.Add(item);
+        }
+    }
+
+    [RelayCommand]
+    private async Task RefreshLocationsAsync()
+    {
+        if (IsRefreshingLocations) return;
+        IsRefreshingLocations = true;
+        try
+        {
+            var countries = await _accountService.FetchLocationsAsync().ConfigureAwait(false);
+            if (countries.Count > 0)
+            {
+                void Apply() => PopulateLocations(countries);
+                if (Application.Current?.Dispatcher is { } disp && !disp.CheckAccess())
+                    await disp.InvokeAsync(Apply);
+                else
+                    Apply();
+            }
+        }
+        catch
+        {
+        }
+        finally
+        {
+            void Done() => IsRefreshingLocations = false;
+            if (Application.Current?.Dispatcher is { } disp && !disp.CheckAccess())
+                await disp.InvokeAsync(Done);
+            else
+                Done();
+        }
+    }
+
+    [RelayCommand]
+    private async Task TestPingAsync()
+    {
+        var existingCts = Interlocked.Exchange(ref _pingCts, null);
+        if (existingCts is not null)
+        {
+            try { existingCts.Cancel(); existingCts.Dispose(); } catch { }
+            return;
+        }
+
+        if (Locations.Count == 0)
+            PopulateLocations(GuardianClient.GetBuiltInFallbackCountries());
+
+        var cts = new CancellationTokenSource();
+        _pingCts = cts;
+        var ct = cts.Token;
+
+        IsPingingLocations = true;
+        PingStatusText = Loc.T("foxyPingTesting", "Testing servers...");
+
+        var snapshot = Locations.ToList();
+        foreach (var item in snapshot)
+        {
+            item.PingMs = null;
+            item.IsPinging = true;
+        }
+
+        var completed = 0;
+        var total = snapshot.Count;
+        var map = snapshot.ToDictionary(i => i.Code, StringComparer.OrdinalIgnoreCase);
+
+        try
+        {
+            var s = _settings.Settings;
+            UpstreamProxySettings? upstream = FoxyNetwork.IsDirectFoxyOnly(s) && s.FirefoxCustomProxyEnabled &&
+                                              !string.IsNullOrWhiteSpace(s.FirefoxCustomProxyHost)
+                ? new UpstreamProxySettings(true, s.FirefoxCustomProxyType, s.FirefoxCustomProxyHost,
+                    s.FirefoxCustomProxyPort, s.FirefoxCustomProxyUsername, s.FirefoxCustomProxyPassword)
+                : null;
+
+            string? proxyPass = null;
+            try
+            {
+                proxyPass = await _accountService.TryGetUsableProxyPassAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+            }
+
+            var countries = snapshot.Select(i => i.Country).ToList();
+            await FoxyEngine.PingLocationsAsync(
+                countries,
+                proxyPass,
+                HelloSplitMode,
+                IpVersion,
+                CustomEdge,
+                upstream,
+                _accountService.Logger,
+                (code, ms) =>
+                {
+                    var done = Interlocked.Increment(ref completed);
+                    void UpdateUi()
+                    {
+                        if (map.TryGetValue(code, out var locItem))
+                        {
+                            locItem.IsPinging = false;
+                            locItem.PingMs = ms;
+                        }
+                        PingStatusText = $"{done}/{total}";
+                    }
+                    if (Application.Current?.Dispatcher is { } disp && !disp.CheckAccess())
+                        _ = disp.BeginInvoke(UpdateUi);
+                    else
+                        UpdateUi();
+                },
+                ct).ConfigureAwait(false);
+
+            void FinishUi()
+            {
+                var reachable = snapshot.Where(i => i.PingMs.HasValue).OrderBy(i => i.PingMs!.Value).ToList();
+                PingStatusText = reachable.Count > 0
+                    ? string.Format(Loc.T("foxyPingSummary", "{0}/{1} reachable · fastest {2} ({3} ms)"),
+                        reachable.Count, total, reachable[0].Code, reachable[0].PingMs!.Value)
+                    : Loc.T("foxyPingNone", "No servers responded");
+            }
+            if (Application.Current?.Dispatcher is { } disp && !disp.CheckAccess())
+                await disp.InvokeAsync(FinishUi);
+            else
+                FinishUi();
+        }
+        catch (OperationCanceledException)
+        {
+            void CancelledUi()
+            {
+                foreach (var item in snapshot) item.IsPinging = false;
+                PingStatusText = "";
+            }
+            if (Application.Current?.Dispatcher is { } disp && !disp.CheckAccess())
+                _ = disp.BeginInvoke(CancelledUi);
+            else
+                CancelledUi();
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _pingCts, null, cts);
+            cts.Dispose();
+            void ClearBusy()
+            {
+                foreach (var item in snapshot) item.IsPinging = false;
+                IsPingingLocations = false;
+            }
+            if (Application.Current?.Dispatcher is { } disp && !disp.CheckAccess())
+                _ = disp.BeginInvoke(ClearBusy);
+            else
+                ClearBusy();
+        }
+    }
+}
+
+public sealed partial class FoxyLocationItem : ObservableObject
+{
+    public FoxyLocationItem(VpnCountry country)
+    {
+        Country = country;
+    }
+
+    public VpnCountry Country { get; }
+    public string Code => Country.Code;
+    public string Name => Country.Name;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PingDisplay))]
+    [NotifyPropertyChangedFor(nameof(PingCategory))]
+    private int? _pingMs;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PingDisplay))]
+    private bool _isPinging;
+
+    public string PingDisplay => IsPinging
+        ? "..."
+        : PingMs is { } ms ? $"{ms} ms" : "—";
+
+    public int PingCategory => PingMs switch
+    {
+        null => 0,
+        < 180 => 1,
+        < 350 => 2,
+        _ => 3,
+    };
 }

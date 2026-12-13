@@ -2,9 +2,11 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Threading;
 using System.Windows;
 using System.Windows.Markup;
+using System.Windows.Media;
 
 namespace Se7enPro.Services;
 
@@ -20,9 +22,14 @@ public static class Loc
 
         private static Dictionary<string, string>? _bySource;
 
-        public static string Language { get; private set; } = DefaultLanguage;
+    public static string Language { get; private set; } = DefaultLanguage;
 
-        public static event Action? Changed;
+    public static bool IsRtl => Language == "fa";
+
+    public static FlowDirection CurrentFlowDirection =>
+        IsRtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+
+    public static event Action? Changed;
 
     public static string T(string key) => T(key, key);
 
@@ -35,7 +42,12 @@ public static class Loc
         public static string Of(string english)
     {
         if (english.Length == 0 || Language == DefaultLanguage) return english;
-        var map = Volatile.Read(ref _bySource) ?? EnsureTables(Language);
+        var map = Volatile.Read(ref _bySource);
+        if (map is null)
+        {
+            EnsureTables(Language);
+            map = Volatile.Read(ref _bySource);
+        }
         return map is not null && map.TryGetValue(english, out var value) ? value : english;
     }
 
@@ -74,17 +86,20 @@ public static class Loc
         if (lang == Language && Volatile.Read(ref _table) is not null)
         {
             ApplyCulture(lang);
+            ApplyPresentation(lang);
             return;
         }
 
         Language = lang;
         ApplyCulture(lang);
         SwapDictionary(lang);
+        ApplyPresentation(lang);
         Changed?.Invoke();
     }
 
     private static string Normalize(string? language) => language?.Trim().ToLowerInvariant() switch
     {
+        "fa" => "fa",
         "ru" => "ru",
         "zh" => "zh",
         _ => DefaultLanguage,
@@ -100,7 +115,6 @@ public static class Loc
         catch
         {
             
-            
             return;
         }
 
@@ -109,14 +123,13 @@ public static class Loc
 
         var merged = app.Resources.MergedDictionaries;
 
-        
-        
         var index = -1;
         for (var i = 0; i < merged.Count; i++)
         {
             var source = merged[i].Source?.OriginalString;
             if (source is null) continue;
             if (source.EndsWith("Strings.en.xaml", StringComparison.OrdinalIgnoreCase)
+                || source.EndsWith("Strings.fa.xaml", StringComparison.OrdinalIgnoreCase)
                 || source.EndsWith("Strings.ru.xaml", StringComparison.OrdinalIgnoreCase)
                 || source.EndsWith("Strings.zh.xaml", StringComparison.OrdinalIgnoreCase))
             {
@@ -158,18 +171,44 @@ public static class Loc
         return table;
     }
 
+    public static void ApplyPresentation(string? language = null)
+    {
+        var lang = Normalize(language ?? Language);
+        var app = Application.Current;
+        if (app is null) return;
+
+        app.Resources["UI.FlowDirection"] = lang == "fa"
+            ? FlowDirection.RightToLeft
+            : FlowDirection.LeftToRight;
+
+        try
+        {
+            var fontsDir = Path.Combine(AppContext.BaseDirectory, "Fonts");
+            if (!Directory.Exists(fontsDir)) return;
+
+            var vazirPath = Path.Combine(fontsDir, "Vazirmatn-Regular.ttf");
+            var family = lang == "fa" && File.Exists(vazirPath)
+                ? new FontFamily($"{fontsDir}/#Vazirmatn, {fontsDir}/#Inter, Segoe UI")
+                : new FontFamily(Path.Combine(fontsDir, "#Inter"));
+
+            app.Resources["UI.FontFamily"] = family;
+            app.Resources["BrandFont"] = family;
+        }
+        catch { }
+    }
+
     private static void ApplyCulture(string lang)
     {
         var culture = lang switch
         {
+            "fa" => new CultureInfo("fa-IR"),
             "ru" => new CultureInfo("ru-RU"),
             "zh" => new CultureInfo("zh-CN"),
             _ => new CultureInfo("en-US"),
         };
 
-        
-        
         culture.NumberFormat.NumberGroupSeparator = string.Empty;
+        culture.NumberFormat.DigitSubstitution = DigitShapes.None;
 
         Thread.CurrentThread.CurrentCulture = culture;
         Thread.CurrentThread.CurrentUICulture = culture;

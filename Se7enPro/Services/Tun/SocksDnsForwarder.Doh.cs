@@ -160,6 +160,7 @@ internal sealed partial class SocksDnsForwarder
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            Diag?.Invoke($"dns: DoH {target.TargetHostPort} error ({ex.GetType().Name}: {ex.Message})");
             return null;
         }
     }

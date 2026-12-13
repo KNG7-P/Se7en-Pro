@@ -162,10 +162,6 @@ public static class LogSanitizer
         return el.TryGetInt32(out value);
     }
 
-    
-    
-    
-    
     private static readonly Regex JsonSecretRegex = new(
         "\"(?<k>password|passwd|psk|uuid|id|token|access_token|secret|private_key|privateKey|wg_private_key|auth)\"\\s*:\\s*\"(?<v>[^\"]{1,200})\"",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -188,12 +184,6 @@ public static class LogSanitizer
 
         var s = line;
 
-        
-        
-        
-        
-        
-        
         if (s.IndexOf('"') >= 0)
         {
             s = JsonSecretRegex.Replace(s, m => $"\"{m.Groups["k"].Value}\":\"<redacted>\"");
@@ -204,7 +194,6 @@ public static class LogSanitizer
             s = QuerySecretRegex.Replace(s, m => $"{m.Groups["k"].Value}=<redacted>");
         }
 
-        
         if (s.IndexOf("://", StringComparison.Ordinal) >= 0)
         {
             s = UserInfoCredentialRegex.Replace(s, m => $"{m.Groups["scheme"].Value}://<redacted>@");

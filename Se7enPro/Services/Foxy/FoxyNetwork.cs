@@ -22,30 +22,227 @@ public static class FoxyNetwork
     {
         ["api.accounts.firefox.com"] = new[]
         {
+            IPAddress.Parse("146.75.77.91"),
             IPAddress.Parse("151.101.1.91"), IPAddress.Parse("151.101.65.91"),
             IPAddress.Parse("151.101.129.91"), IPAddress.Parse("151.101.193.91"),
         },
         ["accounts.firefox.com"] = new[]
         {
+            IPAddress.Parse("146.75.77.91"),
             IPAddress.Parse("151.101.1.91"), IPAddress.Parse("151.101.65.91"),
             IPAddress.Parse("151.101.129.91"), IPAddress.Parse("151.101.193.91"),
         },
         ["vpn.mozilla.org"] = new[]
         {
+            IPAddress.Parse("146.75.77.91"),
             IPAddress.Parse("151.101.1.91"), IPAddress.Parse("151.101.65.91"),
             IPAddress.Parse("151.101.129.91"), IPAddress.Parse("151.101.193.91"),
         },
         ["firefox.settings.services.mozilla.com"] = new[]
         {
+            IPAddress.Parse("146.75.77.91"),
             IPAddress.Parse("34.107.243.141"), IPAddress.Parse("35.244.209.117"),
         },
     };
+
+    private static readonly object EvasionLock = new();
+    private static readonly TimeSpan CachedSplitModeTtl = TimeSpan.FromMinutes(30);
+    private static string _activeHelloSplitMode = "auto";
+    private static string _activeIpVersion = "auto";
+    private static string _activeCustomEdge = "";
+    private static HelloSplitMode? _cachedWorkingHelloSplitMode;
+    private static DateTime _cachedWorkingHelloSplitExpiryUtc = DateTime.MinValue;
+
+    public static string ActiveHelloSplitMode
+    {
+        get { lock (EvasionLock) return _activeHelloSplitMode; }
+    }
+
+    public static string ActiveIpVersion
+    {
+        get { lock (EvasionLock) return _activeIpVersion; }
+    }
+
+    public static string ActiveCustomEdge
+    {
+        get { lock (EvasionLock) return _activeCustomEdge; }
+    }
+
+    public static string NormalizeHelloSplitMode(string? mode) => mode?.Trim().ToLowerInvariant() switch
+    {
+        "sni" => "sni",
+        "record" => "record",
+        "first-byte" or "firstbyte" or "first_byte" => "first-byte",
+        "off" or "none" => "off",
+        _ => "auto",
+    };
+
+    public static string NormalizeIpVersion(string? version) => version?.Trim().ToLowerInvariant() switch
+    {
+        "ipv4" or "v4" or "4" => "ipv4",
+        "ipv6_first" or "ipv6first" or "v6_first" => "ipv6_first",
+        "ipv6" or "v6" or "6" => "ipv6",
+        _ => "auto",
+    };
+
+    public static void ApplyAntiCensorshipSettings(string? helloSplitMode, string? ipVersion, string? customEdge)
+    {
+        lock (EvasionLock)
+        {
+            _activeHelloSplitMode = NormalizeHelloSplitMode(helloSplitMode);
+            _activeIpVersion = NormalizeIpVersion(ipVersion);
+            _activeCustomEdge = customEdge?.Trim() ?? "";
+        }
+    }
+
+    public static HelloSplitMode ParseHelloSplitMode(string? mode) => NormalizeHelloSplitMode(mode) switch
+    {
+        "off" => HelloSplitMode.Off,
+        "record" => HelloSplitMode.Record,
+        "first-byte" => HelloSplitMode.FirstByte,
+        _ => HelloSplitMode.Sni,
+    };
+
+    public static HelloSplitMode? GetCachedWorkingHelloSplitMode()
+    {
+        lock (EvasionLock)
+        {
+            if (_cachedWorkingHelloSplitMode is { } cached && DateTime.UtcNow <= _cachedWorkingHelloSplitExpiryUtc)
+                return cached;
+            _cachedWorkingHelloSplitMode = null;
+            return null;
+        }
+    }
+
+    public static void RecordWorkingHelloSplitMode(HelloSplitMode mode)
+    {
+        lock (EvasionLock)
+        {
+            _cachedWorkingHelloSplitMode = mode;
+            _cachedWorkingHelloSplitExpiryUtc = DateTime.UtcNow + CachedSplitModeTtl;
+        }
+    }
+
+    public static IReadOnlyList<HelloSplitMode> GetHelloSplitProbeOrder(string? configuredMode = null)
+    {
+        var normalized = NormalizeHelloSplitMode(configuredMode ?? ActiveHelloSplitMode);
+        if (normalized != "auto")
+            return new[] { ParseHelloSplitMode(normalized) };
+
+        var order = new List<HelloSplitMode>(4);
+        var cached = GetCachedWorkingHelloSplitMode();
+        if (cached is { } winner)
+            order.Add(winner);
+
+        HelloSplitMode[] defaults = [HelloSplitMode.Sni, HelloSplitMode.Record, HelloSplitMode.FirstByte, HelloSplitMode.Off];
+        foreach (var candidate in defaults)
+        {
+            if (!order.Contains(candidate))
+                order.Add(candidate);
+        }
+        return order;
+    }
+
+    public static IPAddress? ParseCustomEdgeAddress(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+
+        var trimmed = raw.Trim();
+        var slash = trimmed.IndexOf('/');
+        if (slash < 0)
+            return IPAddress.TryParse(trimmed, out var single) ? single : null;
+
+        if (!IPAddress.TryParse(trimmed[..slash].Trim(), out var baseIp))
+            return null;
+        if (!int.TryParse(trimmed[(slash + 1)..].Trim(), out var prefixLen))
+            return null;
+
+        if (baseIp.AddressFamily == AddressFamily.InterNetwork)
+        {
+            if (prefixLen is < 0 or > 32)
+                return null;
+            if (prefixLen == 32)
+                return baseIp;
+
+            var bytes = baseIp.GetAddressBytes();
+            uint ipVal = ((uint)bytes[0] << 24) | ((uint)bytes[1] << 16) | ((uint)bytes[2] << 8) | bytes[3];
+            uint mask = prefixLen == 0 ? 0u : ~((1u << (32 - prefixLen)) - 1u);
+            uint network = ipVal & mask;
+            ulong totalHosts = 1UL << (32 - prefixLen);
+
+            ulong minOffset = prefixLen <= 30 ? 1UL : 0UL;
+            ulong maxOffset = prefixLen <= 30 ? totalHosts - 2UL : totalHosts - 1UL;
+            ulong span = maxOffset >= minOffset ? (maxOffset - minOffset + 1UL) : 1UL;
+            uint chosen = (uint)(network + minOffset + (ulong)Random.Shared.NextInt64((long)span));
+
+            return new IPAddress(new[]
+            {
+                (byte)(chosen >> 24),
+                (byte)((chosen >> 16) & 0xFF),
+                (byte)((chosen >> 8) & 0xFF),
+                (byte)(chosen & 0xFF),
+            });
+        }
+
+        if (baseIp.AddressFamily == AddressFamily.InterNetworkV6)
+        {
+            if (prefixLen is < 0 or > 128)
+                return null;
+            if (prefixLen == 128)
+                return baseIp;
+
+            var bytes = baseIp.GetAddressBytes();
+            var fullBytes = prefixLen / 8;
+            var remBits = prefixLen % 8;
+            var randBytes = new byte[16];
+            Random.Shared.NextBytes(randBytes);
+
+            if (remBits > 0 && fullBytes < 16)
+            {
+                byte keepMask = (byte)(0xFF << (8 - remBits));
+                bytes[fullBytes] = (byte)((bytes[fullBytes] & keepMask) | (randBytes[fullBytes] & ~keepMask));
+                for (var i = fullBytes + 1; i < 16; i++)
+                    bytes[i] = randBytes[i];
+            }
+            else
+            {
+                for (var i = fullBytes; i < 16; i++)
+                    bytes[i] = randBytes[i];
+            }
+            return new IPAddress(bytes);
+        }
+
+        return null;
+    }
+
+    public static IPAddress[] FilterAndOrderByIpVersion(IReadOnlyList<IPAddress> addresses, string? ipVersion = null)
+    {
+        if (addresses is null || addresses.Count == 0)
+            return Array.Empty<IPAddress>();
+
+        var mode = NormalizeIpVersion(ipVersion ?? ActiveIpVersion);
+        return mode switch
+        {
+            "ipv4" => addresses.Where(a => a.AddressFamily == AddressFamily.InterNetwork).ToArray(),
+            "ipv6" => addresses.Where(a => a.AddressFamily == AddressFamily.InterNetworkV6).ToArray(),
+            "ipv6_first" => addresses
+                .Where(a => a.AddressFamily == AddressFamily.InterNetworkV6)
+                .Concat(addresses.Where(a => a.AddressFamily == AddressFamily.InterNetwork))
+                .ToArray(),
+            _ => addresses.ToArray(),
+        };
+    }
 
     private static readonly Dictionary<string, IPAddress[]> KnownFastlyMasqueIps = new(StringComparer.OrdinalIgnoreCase)
     {
         ["us.m1.fastly-masque.net"] = new[] { IPAddress.Parse("23.235.42.1") },
         ["ca.m1.fastly-masque.net"] = new[] { IPAddress.Parse("23.235.42.2") },
-        ["p.m1.fastly-masque.net"] = new[] { IPAddress.Parse("23.235.42.11") },
+        ["p.m1.fastly-masque.net"] = new[]
+        {
+            IPAddress.Parse("23.235.42.229"),
+            IPAddress.Parse("23.235.42.11"),
+        },
         ["fra1.m1.fastly-masque.net"] = new[] { IPAddress.Parse("23.235.42.8") },
         ["muc139.m1.fastly-masque.net"] = new[] { IPAddress.Parse("23.235.42.8") },
         ["eglc860.m1.fastly-masque.net"] = new[] { IPAddress.Parse("23.235.42.10") },
@@ -57,7 +254,16 @@ public static class FoxyNetwork
 
     private static readonly IPAddress[] DefaultFastlyMasqueIps =
     {
-        IPAddress.Parse("23.235.42.1"), IPAddress.Parse("23.235.42.11"),
+        IPAddress.Parse("23.235.42.229"),
+        IPAddress.Parse("23.235.42.11"),
+        IPAddress.Parse("23.235.42.1"),
+        IPAddress.Parse("23.235.42.8"),
+        IPAddress.Parse("23.235.42.10"),
+        IPAddress.Parse("23.235.42.17"),
+        IPAddress.Parse("23.235.42.15"),
+        IPAddress.Parse("23.235.42.16"),
+        IPAddress.Parse("23.235.42.9"),
+        IPAddress.Parse("23.235.42.2"),
     };
 
     public static bool IsBlockPageOrBogon(IPAddress address)
@@ -160,22 +366,29 @@ public static class FoxyNetwork
         return healthy.ToArray();
     }
 
-    public static async Task<IPAddress[]> ResolveHostAddressesAsync(string host, CancellationToken ct = default)
+    public static Task<IPAddress[]> ResolveHostAddressesAsync(string host, CancellationToken ct = default) =>
+        ResolveHostAddressesAsync(host, null, ct);
+
+    public static async Task<IPAddress[]> ResolveHostAddressesAsync(
+        string host, string? ipVersionOverride, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(host)) return Array.Empty<IPAddress>();
         if (IPAddress.TryParse(host, out var literal)) return new[] { literal };
 
-        if (TryGetPinnedAddresses(host, out var pinned))
-            return OrderAddressesByHealth(pinned);
-
-        var dohTask = QueryDohAsync(host, ct);
+        var effectiveIpVersion = NormalizeIpVersion(ipVersionOverride ?? ActiveIpVersion);
+        var dohTask = QueryDohAsync(host, effectiveIpVersion, ct);
         var sysTask = QuerySystemDnsFilteredAsync(host, ct);
 
         try
         {
             var doh = await dohTask.ConfigureAwait(false);
             if (doh.Length > 0)
-                return OrderAddressesByHealth(doh);
+            {
+                var combined = AppendFastlySparesIfApplicable(host, doh, effectiveIpVersion);
+                var ordered = FilterAndOrderByIpVersion(OrderAddressesByHealth(combined), effectiveIpVersion);
+                if (ordered.Length > 0)
+                    return ordered;
+            }
         }
         catch { }
 
@@ -183,11 +396,39 @@ public static class FoxyNetwork
         {
             var sys = await sysTask.ConfigureAwait(false);
             if (sys.Length > 0)
-                return OrderAddressesByHealth(sys);
+            {
+                var combined = AppendFastlySparesIfApplicable(host, sys, effectiveIpVersion);
+                var ordered = FilterAndOrderByIpVersion(OrderAddressesByHealth(combined), effectiveIpVersion);
+                if (ordered.Length > 0)
+                    return ordered;
+            }
         }
         catch { }
 
+        if (TryGetPinnedAddresses(host, out var pinned))
+        {
+            var filteredPinned = FilterAndOrderByIpVersion(OrderAddressesByHealth(pinned), effectiveIpVersion);
+            if (filteredPinned.Length > 0)
+                return filteredPinned;
+            return OrderAddressesByHealth(pinned);
+        }
+
         return Array.Empty<IPAddress>();
+    }
+
+    private static IEnumerable<IPAddress> AppendFastlySparesIfApplicable(
+        string host, IPAddress[] resolved, string effectiveIpVersion)
+    {
+        if (effectiveIpVersion == "ipv6" ||
+            !host.EndsWith(".fastly-masque.net", StringComparison.OrdinalIgnoreCase))
+        {
+            return resolved;
+        }
+
+        var spares = KnownFastlyMasqueIps.TryGetValue(host, out var known)
+            ? known.Concat(DefaultFastlyMasqueIps)
+            : DefaultFastlyMasqueIps;
+        return resolved.Concat(spares);
     }
 
     private static async Task<IPAddress[]> QuerySystemDnsFilteredAsync(string host, CancellationToken ct)
@@ -214,7 +455,7 @@ public static class FoxyNetwork
         if (host.EndsWith(".fastly-masque.net", StringComparison.OrdinalIgnoreCase))
         {
             addresses = KnownFastlyMasqueIps.TryGetValue(host, out var edge)
-                ? edge
+                ? edge.Concat(DefaultFastlyMasqueIps).Distinct().ToArray()
                 : DefaultFastlyMasqueIps;
             return true;
         }
@@ -354,7 +595,12 @@ public static class FoxyNetwork
         if (addresses.Length == 0) throw new SocketException((int)SocketError.HostNotFound);
 
         var socket = await ConnectRaceAsync(addresses, port, ct).ConfigureAwait(false);
-        return new HelloSplitStream(new NetworkStream(socket, ownsSocket: true), HelloSplitMode.Sni);
+        var netStream = new NetworkStream(socket, ownsSocket: true);
+        var probeOrder = GetHelloSplitProbeOrder();
+        var splitMode = probeOrder.Count > 0 ? probeOrder[0] : HelloSplitMode.Sni;
+        return splitMode == HelloSplitMode.Off
+            ? netStream
+            : new HelloSplitStream(netStream, splitMode);
     }
 
     public static async Task<Socket> ConnectRaceAsync(
@@ -472,16 +718,35 @@ public static class FoxyNetwork
         throw lastError ?? new SocketException((int)SocketError.TimedOut);
     }
 
-    private static async Task<IPAddress[]> QueryDohAsync(string host, CancellationToken ct)
+    private static async Task<IPAddress[]> QueryDohAsync(string host, string ipVersion, CancellationToken ct)
     {
         var escaped = Uri.EscapeDataString(host);
-        var endpoints = new[]
+        var endpoints = ipVersion switch
         {
-            $"https://1.1.1.1/dns-query?name={escaped}&type=A",
-            $"https://1.0.0.1/dns-query?name={escaped}&type=A",
-            $"https://8.8.8.8/resolve?name={escaped}&type=A",
-            $"https://8.8.4.4/resolve?name={escaped}&type=A",
-            $"https://9.9.9.9:5053/dns-query?name={escaped}&type=A",
+            "ipv6" => new[]
+            {
+                $"https://1.1.1.1/dns-query?name={escaped}&type=AAAA",
+                $"https://1.0.0.1/dns-query?name={escaped}&type=AAAA",
+                $"https://8.8.8.8/resolve?name={escaped}&type=AAAA",
+                $"https://8.8.4.4/resolve?name={escaped}&type=AAAA",
+                $"https://9.9.9.9:5053/dns-query?name={escaped}&type=AAAA",
+            },
+            "ipv6_first" => new[]
+            {
+                $"https://1.1.1.1/dns-query?name={escaped}&type=AAAA",
+                $"https://8.8.8.8/resolve?name={escaped}&type=AAAA",
+                $"https://1.1.1.1/dns-query?name={escaped}&type=A",
+                $"https://1.0.0.1/dns-query?name={escaped}&type=A",
+                $"https://8.8.8.8/resolve?name={escaped}&type=A",
+            },
+            _ => new[]
+            {
+                $"https://1.1.1.1/dns-query?name={escaped}&type=A",
+                $"https://1.0.0.1/dns-query?name={escaped}&type=A",
+                $"https://8.8.8.8/resolve?name={escaped}&type=A",
+                $"https://8.8.4.4/resolve?name={escaped}&type=A",
+                $"https://9.9.9.9:5053/dns-query?name={escaped}&type=A",
+            },
         };
 
         using var dohCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -495,11 +760,18 @@ public static class FoxyNetwork
         };
         using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(3) };
 
-        var tasks = endpoints.Select(ep => QuerySingleDohEndpointAsync(client, ep, dohCts.Token)).ToList();
-        while (tasks.Count > 0)
+        if (ipVersion == "ipv6_first")
         {
-            var finished = await Task.WhenAny(tasks).ConfigureAwait(false);
-            tasks.Remove(finished);
+            var tasks = endpoints.Select(ep => QuerySingleDohEndpointAsync(client, ep, dohCts.Token)).ToArray();
+            var settled = await Task.WhenAll(tasks).ConfigureAwait(false);
+            return settled.SelectMany(x => x).ToArray();
+        }
+
+        var list = endpoints.Select(ep => QuerySingleDohEndpointAsync(client, ep, dohCts.Token)).ToList();
+        while (list.Count > 0)
+        {
+            var finished = await Task.WhenAny(list).ConfigureAwait(false);
+            list.Remove(finished);
             var addrs = await finished.ConfigureAwait(false);
             if (addrs.Length > 0)
             {

@@ -207,7 +207,7 @@ internal sealed class FoxyH2Stream : IDisposable
             if (take > 0)
             {
                 var pending = Interlocked.Add(ref _pendingWindowUpdate, take);
-                if (pending >= WindowUpdateBatchBytes || (queueEmpty && pending >= 4096))
+                if (pending >= WindowUpdateBatchBytes || (queueEmpty && pending >= 1024))
                 {
                     var flush = Interlocked.Exchange(ref _pendingWindowUpdate, 0);
                     if (flush > 0)

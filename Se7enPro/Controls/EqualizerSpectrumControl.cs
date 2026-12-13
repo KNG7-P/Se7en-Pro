@@ -11,9 +11,6 @@ public sealed class EqualizerSpectrumControl : FrameworkElement
     private readonly DispatcherTimer _animationTimer;
     private double _phase;
 
-    
-    
-    
     private static readonly SolidColorBrush CyanBrush = MakeFrozen("#FF00D4FF");
     private static readonly SolidColorBrush CyanSoftBrush = MakeFrozen("#5500D4FF");
     private static readonly SolidColorBrush PurpleBrush = MakeFrozen("#FFA78BFA");
@@ -119,8 +116,6 @@ public sealed class EqualizerSpectrumControl : FrameworkElement
             return;
         }
 
-        
-        
         var interval = IsConnected ? ActiveInterval : IdleInterval;
         _phaseStep = BasePhaseStep * (interval.TotalMilliseconds / ActiveInterval.TotalMilliseconds);
 
@@ -215,7 +210,6 @@ public sealed class EqualizerSpectrumControl : FrameworkElement
         var h = ActualHeight;
         if (w <= 10 || h <= 10) return;
 
-        
         var gridPen = GetGridPen();
         dc.DrawLine(gridPen, new Point(0, h * 0.33), new Point(w, h * 0.33));
         dc.DrawLine(gridPen, new Point(0, h * 0.66), new Point(w, h * 0.66));
@@ -259,7 +253,6 @@ public sealed class EqualizerSpectrumControl : FrameworkElement
             var normX = (i + 0.5) / barCount;
             var bell = Math.Sin(normX * Math.PI);
 
-            
             var h1 = Math.Sin(_phase * 3.6 + i * 0.45);
             var h2 = Math.Cos(_phase * 2.2 - i * 0.70);
             var dlHarmonic = Math.Clamp(0.50 + 0.30 * h1 + 0.12 * h2, 0.20, 1.0);
@@ -271,12 +264,10 @@ public sealed class EqualizerSpectrumControl : FrameworkElement
             var dlH = Math.Clamp(h * 0.85 * (bell * 0.45 + 0.55) * dlHarmonic * dlSpeedFactor, 3.0, h - 4);
             var ulH = Math.Clamp(h * 0.85 * (bell * 0.45 + 0.55) * ulHarmonic * ulSpeedFactor, 3.0, h - 4);
 
-            
             var dlX = slotStartX;
             var dlY = h - dlH - 2;
             dc.DrawRoundedRectangle(CyanBrush, null, new Rect(dlX, dlY, subBarW, dlH), 1.5, 1.5);
 
-            
             var ulX = slotStartX + subBarW + 1.2;
             var ulY = h - ulH - 2;
             dc.DrawRoundedRectangle(PurpleBrush, null, new Rect(ulX, ulY, subBarW, ulH), 1.5, 1.5);

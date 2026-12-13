@@ -114,13 +114,9 @@ public sealed partial class WintunTunManager
             try { await processSplitTask.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); } catch { }
         }
         
-        
         try { refresherCts?.Dispose(); } catch { }
         try { processSplitCts?.Dispose(); } catch { }
 
-        
-        
-        
         if (dnsSet)
         {
             try { await WintunDnsShell.ClearAdapterDnsAsync(TunInterfaceName); } catch { }
@@ -174,8 +170,6 @@ public sealed partial class WintunTunManager
             finally { proc.Dispose(); }
         }
 
-        
-        
         for (var i = 0; i < (int)(AdapterDownWait.TotalSeconds * 10); i++)
         {
             if (!WintunRouteApi.IsAdapterUp(TunInterfaceName)) break;
@@ -248,21 +242,12 @@ public sealed partial class WintunTunManager
         if (task is not null)
         {
             
-            
-            
-            
-            
-            
-            
-            
             try { await task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); } catch { }
         }
         try { await KillTunAsync().ConfigureAwait(false); } catch { }
         cts?.Dispose();
 
-        
-        
-        
+        try { _splitRouter.Dispose(); } catch { }
     }
 
     private void SetState(TunState s, string? error)

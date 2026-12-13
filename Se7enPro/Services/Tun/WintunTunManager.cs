@@ -59,21 +59,21 @@ public sealed partial class WintunTunManager : ITunManager
     private readonly ConcurrentQueue<string> _recentOutput = new();
     private const int RecentOutputMax = 24;
 
-    
     private readonly object _routeLock = new();
     private long _routeGeneration;
     private readonly List<WintunRouteApi.RouteEntry> _appliedRoutes = new();
     private readonly WfpDnsLeakProtector _dnsLeakProtector = new();
+    private readonly WfpSplitRouter _splitRouter = new();
+    private readonly Dictionary<string, string?> _processPathByName =
+        new(StringComparer.OrdinalIgnoreCase);
+    private string _lastAppliedSplitSignature = "";
     private SocksDnsForwarder? _dnsForwarder;
     private bool _adapterDnsSet;
     private bool _v6Enabled;
 
-    
-    
     private readonly Dictionary<string, (WintunRouteApi.RouteEntry Entry, string Domain)> _dynamicRoutes
         = new(StringComparer.OrdinalIgnoreCase);
 
-    
     private IReadOnlyList<string> _underlyingDnsServers = Array.Empty<string>();
     private int _realIfIndex;
     private IPAddress _realGateway = IPAddress.Any;
@@ -94,6 +94,7 @@ public sealed partial class WintunTunManager : ITunManager
     private string _activeSplitHash = "";
     private string _activeEndpointHash = "";
     private string _activeMihomoSplitHash = "";
+    private string _activeEnforcementHash = "";
     private string _activeTunMethod = "wintun";
     private int _activeTunMtu = DefaultTunMtu;
 
@@ -113,6 +114,11 @@ public sealed partial class WintunTunManager : ITunManager
             {
                 return aetherMtu;
             }
+        }
+        if (method is ConnectionMethod.Foxy or ConnectionMethod.FoxyOverWarp or ConnectionMethod.FoxyOverV2Ray
+            && s.FirefoxMtu is >= 576 and <= 1460)
+        {
+            return s.FirefoxMtu;
         }
 
         return DefaultTunMtu;

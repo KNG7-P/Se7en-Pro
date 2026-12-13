@@ -16,10 +16,6 @@ public sealed class TrafficChartControl : FrameworkElement
     private readonly double[] _downHistory = new double[SampleCapacity];
     private readonly double[] _upHistory = new double[SampleCapacity];
 
-    
-    
-    
-    
     private readonly Point[] _downPoints = new Point[SampleCapacity];
     private readonly Point[] _upPoints = new Point[SampleCapacity];
 
@@ -27,8 +23,6 @@ public sealed class TrafficChartControl : FrameworkElement
     private bool _idleRendered;
     private Window? _hostWindow;
 
-    
-    
     private static readonly Color DownColor = Color.FromRgb(0x00, 0xD4, 0xFF);
     private static readonly Color UpColor = Color.FromRgb(0x7C, 0x3A, 0xED);
     private static readonly Brush WhiteDotBrush = MakeFrozenBrush(Colors.White);
@@ -42,14 +36,9 @@ public sealed class TrafficChartControl : FrameworkElement
     private static readonly Brush UpDotGlow = MakeFrozenBrush(UpColor, 0.25);
     private static readonly Brush UpDotMid = MakeFrozenBrush(UpColor, 0.65);
 
-    
     private Pen? _gridPen;
     private Brush? _labelBrush;
 
-    
-    
-    
-    
     private Typeface? _labelTypeface;
     private FontFamily? _labelFontFamily;
 
@@ -176,14 +165,46 @@ public sealed class TrafficChartControl : FrameworkElement
         {
             ThemeService.ThemeChanged -= OnThemeChanged;
             ThemeService.ThemeChanged += OnThemeChanged;
-            _sampleTimer.Start();
+            IsVisibleChanged -= OnIsVisibleChanged;
+            IsVisibleChanged += OnIsVisibleChanged;
+            _hostWindow = Window.GetWindow(this);
+            if (_hostWindow is not null)
+            {
+                _hostWindow.StateChanged -= OnHostWindowStateChanged;
+                _hostWindow.StateChanged += OnHostWindowStateChanged;
+            }
+            UpdateSamplingState();
         };
         Unloaded += (_, _) =>
         {
             ThemeService.ThemeChanged -= OnThemeChanged;
+            IsVisibleChanged -= OnIsVisibleChanged;
+            if (_hostWindow is not null)
+            {
+                _hostWindow.StateChanged -= OnHostWindowStateChanged;
+                _hostWindow = null;
+            }
             _sampleTimer.Stop();
-            _hostWindow = null;
         };
+    }
+
+    private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        => UpdateSamplingState();
+
+    private void OnHostWindowStateChanged(object? sender, EventArgs e)
+        => UpdateSamplingState();
+
+    private void UpdateSamplingState()
+    {
+        var active = IsVisible && _hostWindow is { WindowState: not WindowState.Minimized };
+        if (active)
+        {
+            if (!_sampleTimer.IsEnabled) _sampleTimer.Start();
+        }
+        else
+        {
+            if (_sampleTimer.IsEnabled) _sampleTimer.Stop();
+        }
     }
 
     private void OnThemeChanged(object? sender, EventArgs e)
@@ -196,18 +217,27 @@ public sealed class TrafficChartControl : FrameworkElement
 
     private void OnSampleTimerTick(object? sender, EventArgs e)
     {
-        if (!IsVisible) return;
+        if (!IsVisible)
+        {
+            UpdateSamplingState();
+            return;
+        }
         _hostWindow ??= Window.GetWindow(this);
-        if (_hostWindow is { WindowState: WindowState.Minimized } or { IsVisible: false }) return;
+        if (_hostWindow is { WindowState: WindowState.Minimized } or { IsVisible: false })
+        {
+            UpdateSamplingState();
+            return;
+        }
 
-        
         Array.Copy(_downHistory, 1, _downHistory, 0, SampleCapacity - 1);
         Array.Copy(_upHistory, 1, _upHistory, 0, SampleCapacity - 1);
 
         if (IsConnected)
         {
-            _downHistory[SampleCapacity - 1] = DownSpeed;
-            _upHistory[SampleCapacity - 1] = UpSpeed;
+            var down = DownSpeed;
+            var up = UpSpeed;
+            _downHistory[SampleCapacity - 1] = double.IsFinite(down) && down >= 0 ? down : 0.0;
+            _upHistory[SampleCapacity - 1] = double.IsFinite(up) && up >= 0 ? up : 0.0;
         }
         else
         {
@@ -215,9 +245,6 @@ public sealed class TrafficChartControl : FrameworkElement
             _upHistory[SampleCapacity - 1] = 0.0;
         }
 
-        
-        
-        
         if (!IsConnected && !ContainsAnySignal(_downHistory) && !ContainsAnySignal(_upHistory))
         {
             if (_idleRendered) return;
@@ -252,15 +279,13 @@ public sealed class TrafficChartControl : FrameworkElement
         double height = ActualHeight;
         if (width <= 0 || height <= 0) return;
 
-        
         dc.DrawLine(GetGridPen(), new Point(0, height * 0.33), new Point(width, height * 0.33));
         dc.DrawLine(GetGridPen(), new Point(0, height * 0.66), new Point(width, height * 0.66));
 
-        
-        
-        
-        
-        double maxRate = Math.Max(PeakSpeed, Math.Max(DownSpeed, UpSpeed));
+        var peak = double.IsFinite(PeakSpeed) && PeakSpeed >= 0 ? PeakSpeed : 0.0;
+        var downNow = double.IsFinite(DownSpeed) && DownSpeed >= 0 ? DownSpeed : 0.0;
+        var upNow = double.IsFinite(UpSpeed) && UpSpeed >= 0 ? UpSpeed : 0.0;
+        double maxRate = Math.Max(peak, Math.Max(downNow, upNow));
         for (int i = 0; i < SampleCapacity; i++)
         {
             if (_downHistory[i] > maxRate) maxRate = _downHistory[i];
@@ -268,10 +293,8 @@ public sealed class TrafficChartControl : FrameworkElement
         }
         if (maxRate < 1024.0) maxRate = 1024.0;
 
-        
         if (IsConnected && maxRate > 1024.0)
         {
-            
             
             double pixelsPerDip;
             try
@@ -303,7 +326,6 @@ public sealed class TrafficChartControl : FrameworkElement
             double ratio = Math.Clamp(val / maxVal, 0.0, 1.0);
             double powerScaled = Math.Pow(ratio, 0.45);
 
-            
             double carrierPhase = i / (double)(SampleCapacity - 1) * 3 * Math.PI;
             double baselinePulse = 0.06 + 0.03 * Math.Sin(carrierPhase);
 
@@ -315,7 +337,6 @@ public sealed class TrafficChartControl : FrameworkElement
             points[i] = new Point(x, y);
         }
 
-        
         var lineGeo = new StreamGeometry();
         using (var ctx = lineGeo.Open())
         {
@@ -324,7 +345,6 @@ public sealed class TrafficChartControl : FrameworkElement
         }
         lineGeo.Freeze();
 
-        
         var areaGeo = new StreamGeometry();
         using (var ctx = areaGeo.Open())
         {
@@ -338,7 +358,6 @@ public sealed class TrafficChartControl : FrameworkElement
         dc.DrawGeometry(isDownload ? DownAreaBrush : UpAreaBrush, null, areaGeo);
         dc.DrawGeometry(null, isDownload ? DownLinePen : UpLinePen, lineGeo);
 
-        
         var last = points[^1];
         dc.DrawEllipse(isDownload ? DownDotGlow : UpDotGlow, null, last, 5.0, 5.0);
         dc.DrawEllipse(isDownload ? DownDotMid : UpDotMid, null, last, 3.0, 3.0);

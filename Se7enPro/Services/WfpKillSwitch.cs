@@ -37,7 +37,7 @@ internal sealed class WfpKillSwitch : IDisposable
         new("b235ae9a-1d64-49b8-a44c-5ff3d9095045");
 
     private static readonly Guid SublayerKey =
-        new("6f2c4b1a-9d38-4f6e-8a1b-3c5d7e9f0a2b");
+        new(BuildIdentity.KillSwitchSublayerGuid);
 
     private static readonly (string Address, string Mask)[] V4Permits =
     {
@@ -195,7 +195,7 @@ internal sealed class WfpKillSwitch : IDisposable
             };
 
             var rc = FwpmSubLayerAdd0(_engine, ref sublayer, IntPtr.Zero);
-            if (rc != 0 && rc != 183)
+            if (rc != 0 && rc != 183 && rc != 0x80320009)
             {
                 throw new Win32Exception((int)rc, "FwpmSubLayerAdd0 failed");
             }
@@ -295,16 +295,26 @@ internal sealed class WfpKillSwitch : IDisposable
             }
         }
 
-        Check(Marshal.SizeOf<FwpmFilter0>(), 200, "FWPM_FILTER0");
-        Check(Marshal.SizeOf<FwpmAction0>(), 24, "FWPM_ACTION0");
-        Check(Marshal.SizeOf<FwpmFilterCondition0>(), 40, "FWPM_FILTER_CONDITION0");
-        Check(Marshal.SizeOf<FwpmSession0>(), 72, "FWPM_SESSION0");
-        Check(Marshal.SizeOf<FwpmSubLayer0>(), 72, "FWPM_SUBLAYER0");
-        Check(Marshal.SizeOf<FwpValue0>(), 16, "FWP_VALUE0");
-        Check(Marshal.SizeOf<FwpConditionValue0>(), 16, "FWP_CONDITION_VALUE0");
-        Check(Marshal.SizeOf<FwpByteBlob>(), 16, "FWP_BYTE_BLOB");
-        Check(Marshal.SizeOf<FwpV4AddrAndMask>(), 8, "FWP_V4_ADDR_AND_MASK");
-        Check(Marshal.SizeOf<FwpV6AddrAndMask>(), 17, "FWP_V6_ADDR_AND_MASK");
+        if (IntPtr.Size == 8)
+        {
+            Check(Marshal.SizeOf<FwpmFilter0>(), 200, "FWPM_FILTER0");
+            Check(Marshal.SizeOf<FwpmAction0>(), 24, "FWPM_ACTION0");
+            Check(Marshal.SizeOf<FwpmFilterCondition0>(), 40, "FWPM_FILTER_CONDITION0");
+            Check(Marshal.SizeOf<FwpmSession0>(), 72, "FWPM_SESSION0");
+            Check(Marshal.SizeOf<FwpmSubLayer0>(), 72, "FWPM_SUBLAYER0");
+            Check(Marshal.SizeOf<FwpValue0>(), 16, "FWP_VALUE0");
+            Check(Marshal.SizeOf<FwpConditionValue0>(), 16, "FWP_CONDITION_VALUE0");
+            Check(Marshal.SizeOf<FwpByteBlob>(), 16, "FWP_BYTE_BLOB");
+            Check(Marshal.SizeOf<FwpV4AddrAndMask>(), 8, "FWP_V4_ADDR_AND_MASK");
+            Check(Marshal.SizeOf<FwpV6AddrAndMask>(), 17, "FWP_V6_ADDR_AND_MASK");
+        }
+        else
+        {
+            Check(Marshal.SizeOf<FwpValue0>(), 16, "FWP_VALUE0");
+            Check(Marshal.SizeOf<FwpConditionValue0>(), 16, "FWP_CONDITION_VALUE0");
+            Check(Marshal.SizeOf<FwpV4AddrAndMask>(), 8, "FWP_V4_ADDR_AND_MASK");
+            Check(Marshal.SizeOf<FwpV6AddrAndMask>(), 17, "FWP_V6_ADDR_AND_MASK");
+        }
     }
 
     private sealed class ConditionBuilder : IDisposable
@@ -379,7 +389,6 @@ internal sealed class WfpKillSwitch : IDisposable
         }
     }
 
-
     [StructLayout(LayoutKind.Sequential)]
     private struct FwpByteBlob
     {
@@ -387,18 +396,18 @@ internal sealed class WfpKillSwitch : IDisposable
         public IntPtr Data;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
+    [StructLayout(LayoutKind.Explicit, Size = 16)]
     private struct FwpValue0
     {
-        public int Type;
-        public IntPtr Value;
+        [FieldOffset(0)] public int Type;
+        [FieldOffset(8)] public IntPtr Value;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
+    [StructLayout(LayoutKind.Explicit, Size = 16)]
     private struct FwpConditionValue0
     {
-        public int Type;
-        public IntPtr Value;
+        [FieldOffset(0)] public int Type;
+        [FieldOffset(8)] public IntPtr Value;
     }
 
     [StructLayout(LayoutKind.Sequential)]

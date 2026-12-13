@@ -128,10 +128,6 @@ public sealed class ShardEngine : LocalSocksEngineBase
             return Task.CompletedTask;
         }
 
-        
-        
-        
-        
         return Task.Run(async () =>
         {
             try
@@ -176,7 +172,7 @@ public sealed class ShardEngine : LocalSocksEngineBase
         get
         {
             var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var dir = System.IO.Path.Combine(localAppData, "Se7en");
+            var dir = System.IO.Path.Combine(localAppData, BuildIdentity.AppFolderName);
             Directory.CreateDirectory(dir);
             return dir;
         }
@@ -213,7 +209,6 @@ public sealed class ShardEngine : LocalSocksEngineBase
 
             PoolUpdated?.Invoke(this, GetPoolSummary());
 
-            
             if (!File.Exists(ConfigCachePath) || (DateTime.UtcNow - _lastCheckUtc).TotalHours >= 6)
             {
                 _ = Task.Run(async () =>
@@ -257,11 +252,6 @@ public sealed class ShardEngine : LocalSocksEngineBase
             {
                 var policyJson = await client.GetStringAsync(PolicyUrl);
                 
-                
-                
-                
-                
-                
                 if (!string.IsNullOrWhiteSpace(policyJson) && TryReadPolicyEdges(policyJson, out _))
                 {
                     await File.WriteAllTextAsync(PolicyCachePath, policyJson);
@@ -277,7 +267,6 @@ public sealed class ShardEngine : LocalSocksEngineBase
                 _logger.LogWarning(ex, "Could not refresh SHARD remote policy; keeping existing.");
             }
 
-            
             if (!IsTrustedShardUrl(SubscriptionUrl) || !IsTrustedShardUrl(FallbackSubscriptionUrl)
                 || !IsTrustedShardUrl(PolicyUrl))
             {

@@ -11,7 +11,8 @@
         AllowsTransparency="True"
         Background="Transparent"
         ShowInTaskbar="False"
-        FontFamily="{StaticResource UI.FontFamily}"
+        FlowDirection="LeftToRight"
+        FontFamily="{DynamicResource UI.FontFamily}"
         TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="Grayscale"
         UseLayoutRounding="True">
@@ -20,7 +21,8 @@
         <WindowChrome CaptionHeight="0" ResizeBorderThickness="0" CornerRadius="18" GlassFrameThickness="0" UseAeroCaptionButtons="False" NonClientFrameEdges="None" />
     </WindowChrome.WindowChrome>
 
-    <Border Background="{DynamicResource Surface.CardElevated}"
+    <Border FlowDirection="{DynamicResource UI.FlowDirection}"
+            Background="{DynamicResource Surface.CardElevated}"
             BorderBrush="{DynamicResource Surface.CardBorder}"
             BorderThickness="1"
             CornerRadius="18"

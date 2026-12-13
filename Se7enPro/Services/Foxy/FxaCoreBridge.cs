@@ -15,11 +15,14 @@ internal static class FxaCoreBridge
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static Process? _proc;
     private static string? _listenAddr;
+    private static string? _authToken;
 
     public static string ExecutablePath =>
         Path.Combine(AppContext.BaseDirectory, "Resources", "foxy", "Se7enPro.FxaCore.exe");
 
     public static bool IsAvailable => File.Exists(ExecutablePath);
+
+    public static string? AuthToken => _authToken;
 
     public static async Task<string?> EnsureStartedAsync(ILogger? logger, CancellationToken ct)
     {
@@ -37,6 +40,7 @@ internal static class FxaCoreBridge
             if (!IsAvailable)
                 return null;
 
+            var token = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
             var psi = new ProcessStartInfo
             {
                 FileName = ExecutablePath,
@@ -47,6 +51,7 @@ internal static class FxaCoreBridge
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
             };
+            psi.EnvironmentVariables["FXACORE_TOKEN"] = token;
 
             var proc = Process.Start(psi);
             if (proc is null)
@@ -63,7 +68,10 @@ internal static class FxaCoreBridge
                 if (line.StartsWith("READY ", StringComparison.Ordinal))
                 {
                     _proc = proc;
+                    _authToken = token;
                     _listenAddr = line["READY ".Length..].Trim();
+                    StartPipeDrain(proc.StandardOutput);
+                    StartPipeDrain(proc.StandardError);
                     logger?.LogInformation("Started Se7enPro.FxaCore.exe on {Addr}", _listenAddr);
                     return _listenAddr;
                 }
@@ -83,6 +91,22 @@ internal static class FxaCoreBridge
         {
             Gate.Release();
         }
+    }
+
+    private static void StartPipeDrain(StreamReader reader)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (await reader.ReadLineAsync().ConfigureAwait(false) is not null)
+                {
+                }
+            }
+            catch
+            {
+            }
+        });
     }
 
     private static void CleanupLocked()
@@ -130,7 +154,10 @@ internal sealed class FxaCoreDelegatingHandler : DelegatingHandler
             {
                 request.Headers.Remove("X-Fxa-Target");
                 request.Headers.Remove("X-Fxa-Proxy");
+                request.Headers.Remove("X-Fxa-Auth");
                 request.Headers.TryAddWithoutValidation("X-Fxa-Target", originalUri.AbsoluteUri);
+                if (!string.IsNullOrEmpty(FxaCoreBridge.AuthToken))
+                    request.Headers.TryAddWithoutValidation("X-Fxa-Auth", FxaCoreBridge.AuthToken);
 
                 var proxyUri = ResolveProxyUri(originalUri);
                 if (!string.IsNullOrEmpty(proxyUri))

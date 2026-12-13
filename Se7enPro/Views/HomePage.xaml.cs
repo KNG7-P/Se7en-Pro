@@ -49,7 +49,6 @@ public partial class HomePage : UserControl
         }
     }
 
-    
     private void ApplyMaximizeLayout(bool maximize)
     {
         var rows = TelemetryGrid.RowDefinitions;

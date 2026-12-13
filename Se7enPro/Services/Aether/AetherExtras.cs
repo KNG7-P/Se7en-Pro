@@ -189,7 +189,7 @@ internal static class AetherExtras
         var source = Path.Combine(AppDir, "Resources", "aether", "aether.exe");
         var staged = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Se7en", "aether", EngineProcessNames.Aether);
+            BuildIdentity.AppFolderName, "aether", EngineProcessNames.Aether);
 
         if (!File.Exists(source) || !File.Exists(staged)) return;
 
@@ -268,6 +268,49 @@ internal static class AetherExtras
             args.Add(s.AetherMasqueSni.Trim());
             AppliedOptionalFlags.Add($"masque-sni={s.AetherMasqueSni.Trim()}");
             note?.Invoke($"MASQUE SNI {s.AetherMasqueSni.Trim()}");
+        }
+
+        var handshakeVia = (s.AetherHandshakeVia ?? "").Trim();
+        if (handshakeVia.Length > 0
+            && surface == TlsSurface.Http3
+            && AetherCapabilities.Supports(exePath, "--handshake-via"))
+        {
+            var normalized = handshakeVia.Contains("://", StringComparison.Ordinal)
+                ? handshakeVia
+                : handshakeVia.ToUpperInvariant();
+            args.Add("--handshake-via");
+            args.Add(normalized);
+            AppliedOptionalFlags.Add($"handshake-via={RedactUpstreamUrl(normalized)}");
+            note?.Invoke($"H3 handshake via {RedactUpstreamUrl(normalized)}");
+
+            if (!normalized.Contains("://", StringComparison.Ordinal))
+            {
+                StageTorSupportFiles();
+                var entriesPath = Path.Combine(AppDir, "Resources", "server_entries.bin");
+                if (!File.Exists(entriesPath))
+                    entriesPath = Path.Combine(AppDir, "Resources", "server_entries.txt");
+                if (File.Exists(entriesPath)
+                    && AetherCapabilities.Supports(exePath, "--psiphon-server-entries"))
+                {
+                    args.Add("--psiphon-server-entries");
+                    args.Add(entriesPath);
+                }
+            }
+        }
+
+        var goolNat64 = (s.AetherGoolNat64 ?? "").Trim();
+        if (goolNat64.Length > 0
+            && method == ConnectionMethod.WarpOnWarp
+            && !IsClassicGool(s)
+            && AetherCapabilities.Supports(exePath, "--nat64"))
+        {
+            var normalized = goolNat64.Contains('/') || string.Equals(goolNat64, "off", StringComparison.OrdinalIgnoreCase)
+                ? goolNat64
+                : goolNat64.ToUpperInvariant();
+            args.Add("--nat64");
+            args.Add(normalized);
+            AppliedOptionalFlags.Add($"nat64={normalized}");
+            note?.Invoke($"gool NAT64 {normalized}");
         }
 
         var fp = (s.AetherTlsFingerprint ?? "").Trim().ToLowerInvariant();
@@ -469,7 +512,7 @@ internal static class AetherExtras
         var roots = new[]
         {
             Path.Combine(AppDir, "Resources", "aether"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Se7en", "aether"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), BuildIdentity.AppFolderName, "aether"),
         };
 
         foreach (var aetherDir in roots)

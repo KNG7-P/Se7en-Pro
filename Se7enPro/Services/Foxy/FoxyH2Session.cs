@@ -24,6 +24,9 @@ public sealed class FoxyH2Session : IAsyncDisposable
     private readonly int _edgePort;
     private readonly UpstreamProxySettings? _proxySettings;
     private readonly IPAddress? _avoidAddress;
+    private readonly string _helloSplitMode;
+    private readonly string _ipVersion;
+    private readonly string _customEdge;
 
     private TcpClient? _tcpClient;
     private SslStream? _sslStream;
@@ -34,8 +37,9 @@ public sealed class FoxyH2Session : IAsyncDisposable
     private readonly List<(string Name, string Value)> _hpackDynamicTable = new();
     private readonly CancellationTokenSource _sessionCts = new();
     private readonly object _windowLock = new();
-    private readonly SemaphoreSlim _sendWindowSignal = new(0, 1);
+    private TaskCompletionSource<bool> _windowSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _peerInitialWindowSize = 65535;
+    private int _peerMaxFrameSize = 16384;
     private long _connSendWindow = 65535;
 
     private int _nextStreamId = 1;
@@ -46,6 +50,7 @@ public sealed class FoxyH2Session : IAsyncDisposable
     private volatile bool _goAwayFatal;
     private volatile string _proxyPassToken = "";
     private int _pingsOutstanding;
+    private long _lastInboundFrameTick = Environment.TickCount64;
     private int _drainNotified;
 
     public string EdgeHost => _edgeHost;
@@ -68,21 +73,33 @@ public sealed class FoxyH2Session : IAsyncDisposable
         int edgePort,
         UpstreamProxySettings? proxySettings,
         ILogger logger,
-        IPAddress? avoidAddress = null)
+        IPAddress? avoidAddress = null,
+        string? helloSplitMode = null,
+        string? ipVersion = null,
+        string? customEdge = null)
     {
         _edgeHost = edgeHost;
         _edgePort = edgePort > 0 ? edgePort : 2499;
         _proxySettings = proxySettings;
         _logger = logger;
         _avoidAddress = avoidAddress;
+        _helloSplitMode = FoxyNetwork.NormalizeHelloSplitMode(helloSplitMode ?? FoxyNetwork.ActiveHelloSplitMode);
+        _ipVersion = FoxyNetwork.NormalizeIpVersion(ipVersion ?? FoxyNetwork.ActiveIpVersion);
+        _customEdge = (customEdge ?? FoxyNetwork.ActiveCustomEdge)?.Trim() ?? "";
     }
 
-    private void SignalSendWindow()
+    private void SignalSendWindow(bool canceled = false)
     {
-        if (_sendWindowSignal.CurrentCount == 0)
+        TaskCompletionSource<bool> prev;
+        lock (_windowLock)
         {
-            try { _sendWindowSignal.Release(); } catch (SemaphoreFullException) { }
+            prev = _windowSignal;
+            _windowSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
+        if (canceled)
+            prev.TrySetCanceled();
+        else
+            prev.TrySetResult(true);
     }
 
     internal void RaiseFailed(string reason)
@@ -109,39 +126,81 @@ public sealed class FoxyH2Session : IAsyncDisposable
     {
         _logger.LogInformation("Connecting HTTP/2 tunnel to Fastly edge {Host}:{Port}...", _edgeHost, _edgePort);
 
-        _tcpClient = new TcpClient { NoDelay = true };
-        try
-        {
-            _tcpClient.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
-            _tcpClient.Client.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 15);
-            _tcpClient.Client.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 5);
-            _tcpClient.Client.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 3);
-        }
-        catch
-        {
-        }
         if (_proxySettings is { Enabled: true, Host.Length: > 0 })
         {
-            await ConnectViaProxyAsync(_tcpClient, _proxySettings, _edgeHost, _edgePort, ct).ConfigureAwait(false);
+            using var proxyCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            proxyCts.CancelAfter(TimeSpan.FromSeconds(15));
+            _tcpClient = CreateConfiguredTcpClient();
+            await ConnectViaProxyAsync(_tcpClient, _proxySettings, _edgeHost, _edgePort, proxyCts.Token)
+                .ConfigureAwait(false);
+            _sslStream = new SslStream(_tcpClient.GetStream(), leaveInnerStreamOpen: false, ValidateEdgeCertificate);
+            await _sslStream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+            {
+                TargetHost = _edgeHost,
+                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                ApplicationProtocols = [SslApplicationProtocol.Http2],
+            }, proxyCts.Token).ConfigureAwait(false);
         }
         else
         {
-            var addresses = await FoxyNetwork.ResolveHostAddressesAsync(_edgeHost, ct).ConfigureAwait(false);
-            if (_avoidAddress is not null && addresses.Length > 1)
-                addresses = addresses.OrderBy(ip => ip.Equals(_avoidAddress) ? 1 : 0).ToArray();
-            if (addresses.Length == 0)
-                await _tcpClient.ConnectAsync(_edgeHost, _edgePort, ct).ConfigureAwait(false);
+            IPAddress[] resolvedAddresses;
+            if (FoxyNetwork.ParseCustomEdgeAddress(_customEdge) is { } customIp)
+            {
+                resolvedAddresses = new[] { customIp };
+                _logger.LogInformation("Using custom Foxy edge IP {Ip} for SNI {Host}.", customIp, _edgeHost);
+            }
             else
-                await _tcpClient.ConnectAsync(addresses, _edgePort, ct).ConfigureAwait(false);
-        }
+            {
+                resolvedAddresses = await FoxyNetwork.ResolveHostAddressesAsync(_edgeHost, _ipVersion, ct).ConfigureAwait(false);
+                if (_avoidAddress is not null && resolvedAddresses.Length > 1)
+                    resolvedAddresses = resolvedAddresses.OrderBy(ip => ip.Equals(_avoidAddress) ? 1 : 0).ToArray();
+            }
 
-        _sslStream = new SslStream(_tcpClient.GetStream(), leaveInnerStreamOpen: false, ValidateEdgeCertificate);
-        await _sslStream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
-        {
-            TargetHost = _edgeHost,
-            EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
-            ApplicationProtocols = [SslApplicationProtocol.Http2],
-        }, ct).ConfigureAwait(false);
+            var probeOrder = FoxyNetwork.GetHelloSplitProbeOrder(_helloSplitMode);
+            Exception? lastError = null;
+            var connected = false;
+
+            foreach (var mode in probeOrder)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    if (resolvedAddresses.Length == 0)
+                    {
+                        var (tcp, ssl) = await ConnectHostWithTlsTimeoutAsync(
+                            _edgeHost, _edgePort, mode, TimeSpan.FromSeconds(6), ct).ConfigureAwait(false);
+                        _tcpClient = tcp;
+                        _sslStream = ssl;
+                    }
+                    else
+                    {
+                        var (tcp, ssl) = await ConnectTlsRaceAsync(
+                            resolvedAddresses, _edgePort, _edgeHost, mode, ct).ConfigureAwait(false);
+                        _tcpClient = tcp;
+                        _sslStream = ssl;
+                    }
+
+                    if (_helloSplitMode == "auto")
+                        FoxyNetwork.RecordWorkingHelloSplitMode(mode);
+
+                    connected = true;
+                    break;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex;
+                    _logger.LogDebug(ex, "Edge {Host} TLS connect with HelloSplit={Mode} failed: {Message}",
+                        _edgeHost, mode, ex.Message);
+                }
+            }
+
+            if (!connected || _sslStream is null)
+                throw lastError ?? new IOException($"Failed to establish TLS connection to {_edgeHost}:{_edgePort}.");
+        }
 
         if (_sslStream.NegotiatedApplicationProtocol != SslApplicationProtocol.Http2)
         {
@@ -158,7 +217,195 @@ public sealed class FoxyH2Session : IAsyncDisposable
         _ = Task.Run(ReaderLoopAsync);
         _ = Task.Run(KeepAliveLoopAsync);
 
-        _logger.LogInformation("HTTP/2 tunnel session established with {Host}:{Port}.", _edgeHost, _edgePort);
+        _logger.LogInformation("HTTP/2 tunnel session established with {Host}:{Port} via {Ip} (HelloSplit={Split}).",
+            _edgeHost, _edgePort, RemoteAddress, _helloSplitMode);
+    }
+
+    private async Task<(TcpClient Tcp, SslStream Ssl)> ConnectHostWithTlsTimeoutAsync(
+        string host, int port, HelloSplitMode mode, TimeSpan timeout, CancellationToken ct)
+    {
+        using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        attemptCts.CancelAfter(timeout);
+        TcpClient? tcp = null;
+        SslStream? ssl = null;
+        try
+        {
+            tcp = CreateConfiguredTcpClient();
+            await tcp.ConnectAsync(host, port, attemptCts.Token).ConfigureAwait(false);
+            Stream tlsTransport = tcp.GetStream();
+            if (mode != HelloSplitMode.Off)
+                tlsTransport = new HelloSplitStream(tlsTransport, mode);
+
+            ssl = new SslStream(tlsTransport, leaveInnerStreamOpen: false, ValidateEdgeCertificate);
+            await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+            {
+                TargetHost = host,
+                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                ApplicationProtocols = [SslApplicationProtocol.Http2],
+            }, attemptCts.Token).ConfigureAwait(false);
+            return (tcp, ssl);
+        }
+        catch
+        {
+            if (ssl is not null) { try { await ssl.DisposeAsync().ConfigureAwait(false); } catch { } }
+            if (tcp is not null) { try { tcp.Dispose(); } catch { } }
+            throw;
+        }
+    }
+
+    private async Task<(TcpClient Tcp, SslStream Ssl)> ConnectTlsRaceAsync(
+        IPAddress[] addresses, int port, string sniHost, HelloSplitMode mode, CancellationToken ct)
+    {
+        var ordered = FoxyNetwork.OrderAddressesByHealth(addresses);
+        if (_avoidAddress is not null && ordered.Length > 1)
+            ordered = ordered.OrderBy(ip => ip.Equals(_avoidAddress) ? 1 : 0).ToArray();
+
+        if (ordered.Length == 1)
+        {
+            var single = await DialSingleTlsAsync(
+                ordered[0], port, sniHost, mode, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
+            if (single.Ssl is not null && single.Tcp is not null)
+            {
+                FoxyNetwork.ClearAddressFailure(single.Addr);
+                return (single.Tcp, single.Ssl);
+            }
+            if (!ct.IsCancellationRequested)
+                FoxyNetwork.MarkAddressFailed(single.Addr);
+            throw single.Error ?? new TimeoutException($"TLS connection to {single.Addr}:{port} timed out.");
+        }
+
+        const int staggerMs = 350;
+        var perAttemptTimeout = TimeSpan.FromSeconds(5);
+        using var raceCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        raceCts.CancelAfter(TimeSpan.FromSeconds(14));
+
+        var inFlight = new List<Task<(TcpClient? Tcp, SslStream? Ssl, IPAddress Addr, Exception? Error)>>(ordered.Length);
+        Exception? lastError = null;
+        var nextIndex = 0;
+
+        Task<(TcpClient? Tcp, SslStream? Ssl, IPAddress Addr, Exception? Error)> LaunchNext()
+        {
+            var addr = ordered[nextIndex++];
+            return DialSingleTlsAsync(addr, port, sniHost, mode, perAttemptTimeout, raceCts.Token);
+        }
+
+        static void DrainLosers(
+            IEnumerable<Task<(TcpClient? Tcp, SslStream? Ssl, IPAddress Addr, Exception? Error)>> tasks)
+        {
+            foreach (var t in tasks)
+            {
+                _ = t.ContinueWith(completed =>
+                {
+                    if (!completed.IsCompletedSuccessfully) return;
+                    if (completed.Result.Ssl is { } s) { try { s.Dispose(); } catch { } }
+                    if (completed.Result.Tcp is { } c) { try { c.Dispose(); } catch { } }
+                }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
+        }
+
+        inFlight.Add(LaunchNext());
+
+        try
+        {
+            while (inFlight.Count > 0)
+            {
+                var anyTask = Task.WhenAny(inFlight);
+                if (nextIndex < ordered.Length)
+                {
+                    var delayTask = Task.Delay(staggerMs, raceCts.Token);
+                    var completed = await Task.WhenAny(anyTask, delayTask).ConfigureAwait(false);
+                    if (completed == delayTask)
+                    {
+                        raceCts.Token.ThrowIfCancellationRequested();
+                        inFlight.Add(LaunchNext());
+                        continue;
+                    }
+                }
+
+                var finished = await anyTask.ConfigureAwait(false);
+                inFlight.Remove(finished);
+                var outcome = await finished.ConfigureAwait(false);
+
+                if (outcome.Ssl is not null && outcome.Tcp is not null)
+                {
+                    FoxyNetwork.ClearAddressFailure(outcome.Addr);
+                    raceCts.Cancel();
+                    DrainLosers(inFlight);
+                    return (outcome.Tcp, outcome.Ssl);
+                }
+
+                lastError = outcome.Error;
+                if (!raceCts.IsCancellationRequested)
+                    FoxyNetwork.MarkAddressFailed(outcome.Addr);
+
+                if (inFlight.Count == 0 && nextIndex < ordered.Length && !raceCts.IsCancellationRequested)
+                    inFlight.Add(LaunchNext());
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            DrainLosers(inFlight);
+            throw lastError ?? new TimeoutException($"Timed out connecting to Fastly edge {sniHost}:{port}.");
+        }
+
+        DrainLosers(inFlight);
+        ct.ThrowIfCancellationRequested();
+        throw lastError ?? new SocketException((int)SocketError.TimedOut);
+    }
+
+    private async Task<(TcpClient? Tcp, SslStream? Ssl, IPAddress Addr, Exception? Error)> DialSingleTlsAsync(
+        IPAddress addr, int port, string sniHost, HelloSplitMode mode, TimeSpan attemptTimeout, CancellationToken raceToken)
+    {
+        using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(raceToken);
+        attemptCts.CancelAfter(attemptTimeout);
+        TcpClient? tcp = null;
+        SslStream? ssl = null;
+        try
+        {
+            tcp = CreateConfiguredTcpClient();
+            await tcp.ConnectAsync(addr, port, attemptCts.Token).ConfigureAwait(false);
+
+            Stream tlsTransport = tcp.GetStream();
+            if (mode != HelloSplitMode.Off)
+                tlsTransport = new HelloSplitStream(tlsTransport, mode);
+
+            ssl = new SslStream(tlsTransport, leaveInnerStreamOpen: false, ValidateEdgeCertificate);
+            await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+            {
+                TargetHost = sniHost,
+                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                ApplicationProtocols = [SslApplicationProtocol.Http2],
+            }, attemptCts.Token).ConfigureAwait(false);
+
+            return (tcp, ssl, addr, null);
+        }
+        catch (Exception ex)
+        {
+            if (ssl is not null) { try { await ssl.DisposeAsync().ConfigureAwait(false); } catch { } }
+            if (tcp is not null) { try { tcp.Dispose(); } catch { } }
+            return (null, null, addr, ex);
+        }
+    }
+
+    private static TcpClient CreateConfiguredTcpClient()
+    {
+        var tcp = new TcpClient { NoDelay = true };
+        ConfigureSocketKeepAlive(tcp);
+        return tcp;
+    }
+
+    private static void ConfigureSocketKeepAlive(TcpClient tcp)
+    {
+        try
+        {
+            tcp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+            tcp.Client.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 15);
+            tcp.Client.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 5);
+            tcp.Client.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 3);
+        }
+        catch
+        {
+        }
     }
 
     private bool ValidateEdgeCertificate(object sender, System.Security.Cryptography.X509Certificates.X509Certificate? cert,
@@ -179,7 +426,9 @@ public sealed class FoxyH2Session : IAsyncDisposable
                 await Task.Delay(KeepAliveInterval, ct).ConfigureAwait(false);
                 if (!IsConnected) break;
 
-                if (Interlocked.Exchange(ref _pingsOutstanding, 0) != 0)
+                var outstanding = Volatile.Read(ref _pingsOutstanding);
+                var idleMs = Environment.TickCount64 - Volatile.Read(ref _lastInboundFrameTick);
+                if (outstanding >= 2 && idleMs >= 45_000)
                 {
                     RaiseFailed("edge stopped answering PING - connection is dead");
                     break;
@@ -271,51 +520,42 @@ public sealed class FoxyH2Session : IAsyncDisposable
         var offset = 0;
         while (offset < data.Length)
         {
+            var maxFrame = Math.Max(16384, Volatile.Read(ref _peerMaxFrameSize));
             var remaining = data.Length - offset;
-            int chunkLen = remaining;
+            int chunkLen = Math.Min(remaining, maxFrame);
             if (_activeStreams.TryGetValue(streamId, out var streamObj))
             {
-                var windowAllocated = false;
-                for (var waitAttempt = 0; waitAttempt < 16; waitAttempt++)
+                var deadline = Environment.TickCount64 + 20_000;
+                while (true)
                 {
+                    if (_disposed || !IsConnected)
+                        throw new IOException("HTTP/2 session closed while waiting for send window.");
+                    ct.ThrowIfCancellationRequested();
+
+                    Task waitTask;
                     lock (_windowLock)
                     {
                         var avail = Math.Min(_connSendWindow, streamObj.SendWindow);
                         if (avail > 0)
                         {
-                            chunkLen = (int)Math.Min(remaining, avail);
+                            chunkLen = (int)Math.Min(Math.Min(remaining, maxFrame), avail);
                             _connSendWindow -= chunkLen;
                             streamObj.AddSendWindow(-chunkLen);
-                            windowAllocated = true;
                             break;
                         }
+                        waitTask = _windowSignal.Task;
                     }
 
-                    using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    waitCts.CancelAfter(TimeSpan.FromMilliseconds(500));
+                    var leftMs = (int)(deadline - Environment.TickCount64);
+                    if (leftMs <= 0)
+                        throw new IOException("HTTP/2 send window stalled.");
+
                     try
                     {
-                        await _sendWindowSignal.WaitAsync(waitCts.Token).ConfigureAwait(false);
+                        await waitTask.WaitAsync(TimeSpan.FromMilliseconds(Math.Min(leftMs, 1000)), ct).ConfigureAwait(false);
                     }
-                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    catch (TimeoutException)
                     {
-                    }
-                }
-
-                if (!windowAllocated)
-                {
-                    var fallbackSlice = Math.Min(remaining, 16384);
-                    lock (_windowLock)
-                    {
-                        var avail = Math.Min(_connSendWindow, streamObj.SendWindow);
-                        if (avail <= 0)
-                        {
-                            _connSendWindow = Math.Max(_connSendWindow, fallbackSlice);
-                            streamObj.EnsurePositiveSendWindow(fallbackSlice);
-                        }
-                        chunkLen = (int)Math.Min(remaining, Math.Min(_connSendWindow, streamObj.SendWindow));
-                        _connSendWindow -= chunkLen;
-                        streamObj.AddSendWindow(-chunkLen);
                     }
                 }
             }
@@ -454,6 +694,7 @@ public sealed class FoxyH2Session : IAsyncDisposable
                     await ReadExactAsync(_sslStream, payload, length, ct).ConfigureAwait(false);
                 }
 
+                Volatile.Write(ref _lastInboundFrameTick, Environment.TickCount64);
                 ProcessIncomingFrame(type, flags, streamId, payload);
                 if (_goAwayReceived) break;
             }
@@ -500,7 +741,7 @@ public sealed class FoxyH2Session : IAsyncDisposable
             }
             case 1:
             {
-                if (!_activeStreams.TryGetValue(streamId, out var channel)) break;
+                _activeStreams.TryGetValue(streamId, out var channel);
 
                 var pos = 0;
                 var remaining = payload.Length;
@@ -535,24 +776,22 @@ public sealed class FoxyH2Session : IAsyncDisposable
                 {
                     status = 0;
                 }
-                channel.OnHeadersReceived(status);
+                channel?.OnHeadersReceived(status);
                 break;
             }
             case 9:
             {
-                if (_activeStreams.TryGetValue(streamId, out var channel))
+                var combined = _pendingHeaderBlocks.AddOrUpdate(streamId,
+                    payload,
+                    (id, existing) => existing.Concat(payload).ToArray());
+                if ((flags & 0x04) != 0)
                 {
-                    var combined = _pendingHeaderBlocks.AddOrUpdate(streamId,
-                        payload,
-                        (id, existing) => existing.Concat(payload).ToArray());
-                    if ((flags & 0x04) != 0)
-                    {
-                        int status;
-                        try { status = HpackCodec.DecodeStatusCode(combined, _hpackDynamicTable); }
-                        catch { status = 0; }
-                        _pendingHeaderBlocks.TryRemove(streamId, out _);
-                        if (status != 0 || combined.Length > 0) channel.OnHeadersReceived(status);
-                    }
+                    int status;
+                    try { status = HpackCodec.DecodeStatusCode(combined, _hpackDynamicTable); }
+                    catch { status = 0; }
+                    _pendingHeaderBlocks.TryRemove(streamId, out _);
+                    if (_activeStreams.TryGetValue(streamId, out var channel) && (status != 0 || combined.Length > 0))
+                        channel.OnHeadersReceived(status);
                 }
                 break;
             }
@@ -580,6 +819,10 @@ public sealed class FoxyH2Session : IAsyncDisposable
                                 }
                             }
                             SignalSendWindow();
+                        }
+                        else if (settingId == 0x5 && val is >= 16384 and <= 16777215)
+                        {
+                            Volatile.Write(ref _peerMaxFrameSize, (int)val);
                         }
                     }
                     _ = WriteFrameAsync(4, 1, 0, ReadOnlyMemory<byte>.Empty, CancellationToken.None);
@@ -833,6 +1076,6 @@ public sealed class FoxyH2Session : IAsyncDisposable
         }
 
         _writeLock.Dispose();
-        _sendWindowSignal.Dispose();
+        SignalSendWindow(canceled: true);
     }
 }

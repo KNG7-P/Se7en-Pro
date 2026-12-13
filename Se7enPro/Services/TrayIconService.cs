@@ -57,8 +57,6 @@ public sealed class TrayIconService : ITrayIconService
         exitItem.Click += (_, _) => RequestExit?.Invoke(this, EventArgs.Empty);
         menu.Items.Add(exitItem);
 
-        
-        
         _locChangedHandler = () =>
         {
             if (_disposed) return;
@@ -77,19 +75,8 @@ public sealed class TrayIconService : ITrayIconService
             }
         };
 
-        
-        
         _notifyIcon.Visible = true;
 
-        
-        
-        
-        
-        
-        
-        
-        
-        
         _processExitHandler = (_, _) => OnProcessExit();
         AppDomain.CurrentDomain.ProcessExit += _processExitHandler;
     }
@@ -173,8 +160,6 @@ public sealed class TrayIconService : ITrayIconService
         window.ShowInTaskbar = false;
         IsHidden = true;
         
-        
-        
         Views.MainWindow.ScheduleIdleTrim();
 
         try
@@ -239,8 +224,6 @@ public sealed class TrayIconService : ITrayIconService
     private static Icon? LoadEmbeddedIcon(string relativeAssetPath)
     {
         
-        
-        
         try
         {
             var uri = new Uri($"pack://application:,,,/Assets/{relativeAssetPath}", UriKind.Absolute);
@@ -301,8 +284,6 @@ public sealed class TrayIconService : ITrayIconService
             _notifyIcon = null;
         }
 
-        
-        
         _toggleConnectionItem = null;
 
         try { _iconDisconnected?.Dispose(); } catch { }

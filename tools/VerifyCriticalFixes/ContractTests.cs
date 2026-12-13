@@ -115,24 +115,25 @@ internal static class ContractTests
 
         Section("C2 — route re-apply must add before it deletes");
         var helpers = File.ReadAllText(FindSource("WintunTunManager.Helpers.cs", "Se7enPro\\Services\\Tun"));
+        var routes = File.ReadAllText(FindSource("WintunTunManager.Routes.cs", "Se7enPro\\Services\\Tun"));
 
         var applyIdx = helpers.IndexOf("await ApplyRoutesAsync(", StringComparison.Ordinal);
-        var deleteIdx = helpers.IndexOf("WintunRouteApi.DeleteRoute(r)", StringComparison.Ordinal);
+        var routeAddIdx = routes.IndexOf("ThroughTun(IPAddress.Parse(\"128.0.0.0\"), 1)", StringComparison.Ordinal);
+        var deleteIdx = routes.IndexOf("WintunRouteApi.DeleteRoute(r)", StringComparison.Ordinal);
 
         Check(applyIdx >= 0, "ReapplyRoutesAsync still calls ApplyRoutesAsync");
-        Check(deleteIdx >= 0, "ReapplyRoutesAsync still deletes stale routes");
-        Check(applyIdx >= 0 && deleteIdx > applyIdx,
+        Check(deleteIdx >= 0, "ApplyRoutesAsync still deletes stale routes");
+        Check(routeAddIdx >= 0 && deleteIdx > routeAddIdx,
               "ApplyRoutesAsync runs BEFORE any DeleteRoute (no leak window)");
 
-        Check(!helpers.Contains("_appliedRoutes.RemoveAll("),
+        Check(!helpers.Contains("_appliedRoutes.RemoveAll(") && !routes.Contains("_appliedRoutes.RemoveAll("),
               "_appliedRoutes is no longer wiped wholesale before the re-apply");
-        Check(!helpers.Contains("survivors"),
+        Check(!helpers.Contains("survivors") && !routes.Contains("survivors"),
               "the 'survivors' concept that discarded the static routes is gone");
 
-        Check(helpers.Contains("!_appliedRoutes.Contains(e)"),
+        Check(routes.Contains("!_appliedRoutes.Contains(e)"),
               "only entries the re-apply did NOT restore are deleted");
 
-        var routes = File.ReadAllText(FindSource("WintunTunManager.Routes.cs", "Se7enPro\\Services\\Tun"));
         Check(routes.Contains("previouslyApplied"),
               "ApplyRoutesAsync snapshots the previously applied set");
         Check(routes.Contains("retired"),
@@ -165,11 +166,21 @@ internal static class ContractTests
 
         var splitPage = File.ReadAllText(FindSource("SplitTunnelPage.xaml", "Se7enPro\\Views"));
         Check(splitPage.Contains("Text=\"{Binding StatusText}\"", StringComparison.Ordinal),
-              "the split-tunnel warning explains the actual admin or disabled state");
-        Check(splitPage.Contains("Command=\"{Binding EnableSystemWideCommand}\"", StringComparison.Ordinal),
-              "an elevated user gets the enable-system-wide action");
-        Check(splitPage.Contains("Command=\"{Binding RestartAsAdminCommand}\" Visibility=\"{Binding IsAdminElevated", StringComparison.Ordinal),
+              "the split-tunnel status strip explains the actual admin or disabled state");
+        Check(splitPage.Contains("Command=\"{Binding RestartAsAdminCommand}\"", StringComparison.Ordinal)
+              && splitPage.Contains("Visibility=\"{Binding IsAdminElevated, Converter={StaticResource InvBoolToVis}}\"", StringComparison.Ordinal),
               "the restart-as-admin action is hidden from an already elevated user");
+        Check(splitPage.Contains("Command=\"{Binding SelectModeCommand}\" CommandParameter=\"bypass\"", StringComparison.Ordinal)
+              && splitPage.Contains("Command=\"{Binding SelectModeCommand}\" CommandParameter=\"tunnel\"", StringComparison.Ordinal)
+              && splitPage.Contains("Command=\"{Binding SelectModeCommand}\" CommandParameter=\"block\"", StringComparison.Ordinal),
+              "the page exposes the three independent routing modes");
+        Check(splitPage.Contains("Command=\"{Binding DataContext.SetDefaultOutboundCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}\"", StringComparison.Ordinal),
+              "the page exposes the per-profile default outbound");
+        Check(splitPage.Contains("Command=\"{Binding DataContext.AssignAppCommand, RelativeSource={RelativeSource AncestorType=ListBox}}\"", StringComparison.Ordinal)
+              && splitPage.Contains("Command=\"{Binding DataContext.RemoveAppAssignmentCommand, RelativeSource={RelativeSource AncestorType=ListBox}}\"", StringComparison.Ordinal),
+              "the application list can assign and unassign an app");
+        Check(splitPage.Contains("ItemTemplate=\"{StaticResource RuleRowTemplate}\"", StringComparison.Ordinal),
+              "every mode renders its rules from one shared row template");
 
         Console.WriteLine();
         Console.WriteLine(failures == 0

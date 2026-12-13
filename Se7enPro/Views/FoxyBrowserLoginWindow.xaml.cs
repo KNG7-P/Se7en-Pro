@@ -84,7 +84,11 @@ public partial class FoxyBrowserLoginWindow : Window
             Directory.CreateDirectory(_userDataFolder);
             CoreWebView2EnvironmentOptions? options = null;
             if (!string.IsNullOrWhiteSpace(_proxyServerArg))
-                options = new CoreWebView2EnvironmentOptions($"--proxy-server=\"{_proxyServerArg}\"");
+            {
+                var safeProxy = SanitizeProxyServerArg(_proxyServerArg);
+                if (safeProxy is not null)
+                    options = new CoreWebView2EnvironmentOptions($"--proxy-server=\"{safeProxy}\"");
+            }
 
             var env = await CoreWebView2Environment.CreateAsync(null, _userDataFolder, options);
             await BrowserView.EnsureCoreWebView2Async(env);
@@ -323,6 +327,22 @@ public partial class FoxyBrowserLoginWindow : Window
             {
             }
         });
+    }
+
+    private static string? SanitizeProxyServerArg(string raw)
+    {
+        var trimmed = raw.Trim();
+        if (trimmed.Length == 0) return null;
+        foreach (var ch in trimmed)
+        {
+            if (char.IsControl(ch) || char.IsWhiteSpace(ch) || ch == '"' || ch == '\'' || ch == '\\')
+                return null;
+        }
+        if (Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) && !string.IsNullOrWhiteSpace(uri.Host))
+            return uri.IsDefaultPort ? $"{uri.Scheme}://{uri.Host}" : $"{uri.Scheme}://{uri.Host}:{uri.Port}";
+        if (Uri.TryCreate("http://" + trimmed, UriKind.Absolute, out var hostPort) && !string.IsNullOrWhiteSpace(hostPort.Host))
+            return trimmed;
+        return null;
     }
 
     private static string ReadString(JsonElement obj, string prop) =>

@@ -40,7 +40,7 @@ internal sealed class WfpDnsLeakProtector : IDisposable
         new("c35a604d-d22b-4e1a-91b4-68f674ee674b");
 
     private static readonly Guid SublayerKey =
-        new("7b1e4c2a-8d39-4a7f-9b2c-4d6e8f0a1b3c");
+        new(BuildIdentity.DnsSublayerGuid);
 
     private readonly object _sync = new();
     private IntPtr _engine;
@@ -57,6 +57,7 @@ internal sealed class WfpDnsLeakProtector : IDisposable
             LastError = null;
             try
             {
+                VerifyLayout();
                 CloseEngine();
                 OpenEngine();
                 AddSublayer();
@@ -186,7 +187,7 @@ internal sealed class WfpDnsLeakProtector : IDisposable
         try
         {
             var rc = FwpmSubLayerAdd0(_engine, ref sublayer, IntPtr.Zero);
-            if (rc != 0 && rc != 0x80320002)
+            if (rc != 0 && rc != 183 && rc != 0x80320009)
             {
                 throw new Win32Exception((int)rc, "FwpmSubLayerAdd0 failed");
             }
@@ -270,6 +271,35 @@ internal sealed class WfpDnsLeakProtector : IDisposable
     }
 
     public void Dispose() => Disarm();
+
+    private static void VerifyLayout()
+    {
+        static void Check(int actual, int expected, string what)
+        {
+            if (actual != expected)
+            {
+                throw new InvalidOperationException(
+                    $"WFP interop layout mismatch: {what} is {actual}, expected {expected}.");
+            }
+        }
+
+        if (IntPtr.Size == 8)
+        {
+            Check(Marshal.SizeOf<FwpmFilter0>(), 200, "FWPM_FILTER0");
+            Check(Marshal.SizeOf<FwpmAction0>(), 24, "FWPM_ACTION0");
+            Check(Marshal.SizeOf<FwpmFilterCondition0>(), 40, "FWPM_FILTER_CONDITION0");
+            Check(Marshal.SizeOf<FwpmSession0>(), 72, "FWPM_SESSION0");
+            Check(Marshal.SizeOf<FwpmSubLayer0>(), 72, "FWPM_SUBLAYER0");
+            Check(Marshal.SizeOf<FwpValue0>(), 16, "FWP_VALUE0");
+            Check(Marshal.SizeOf<FwpConditionValue0>(), 16, "FWP_CONDITION_VALUE0");
+            Check(Marshal.SizeOf<FwpByteBlob>(), 16, "FWP_BYTE_BLOB");
+        }
+        else
+        {
+            Check(Marshal.SizeOf<FwpValue0>(), 16, "FWP_VALUE0");
+            Check(Marshal.SizeOf<FwpConditionValue0>(), 16, "FWP_CONDITION_VALUE0");
+        }
+    }
 
     private sealed class ConditionBuilder : IDisposable
     {
@@ -359,18 +389,18 @@ internal sealed class WfpDnsLeakProtector : IDisposable
         public IntPtr Data;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
+    [StructLayout(LayoutKind.Explicit, Size = 16)]
     private struct FwpValue0
     {
-        public int Type;
-        public IntPtr Value;
+        [FieldOffset(0)] public int Type;
+        [FieldOffset(8)] public IntPtr Value;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
+    [StructLayout(LayoutKind.Explicit, Size = 16)]
     private struct FwpConditionValue0
     {
-        public int Type;
-        public IntPtr Value;
+        [FieldOffset(0)] public int Type;
+        [FieldOffset(8)] public IntPtr Value;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -409,7 +439,7 @@ internal sealed class WfpDnsLeakProtector : IDisposable
         public uint NumFilterConditions;
         public IntPtr FilterCondition;
         public FwpmAction0 Action;
-        public ulong Context;
+        public Guid ProviderContextKey;
         public IntPtr Reserved;
         public ulong FilterId;
         public FwpValue0 EffectiveWeight;
@@ -433,7 +463,7 @@ internal sealed class WfpDnsLeakProtector : IDisposable
     {
         public Guid SubLayerKey;
         public FwpmDisplayData0 DisplayData;
-        public uint Flags;
+        public ushort Flags;
         public IntPtr ProviderKey;
         public FwpByteBlob ProviderData;
         public ushort Weight;

@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
-        Title="Sign in via Firefox Browser"
+        Title="{DynamicResource Loc_foxyBrowserLoginTitle}"
         Width="440" Height="560"
         MinWidth="380" MinHeight="480"
         WindowStartupLocation="CenterOwner"
@@ -12,7 +12,8 @@
         AllowsTransparency="True"
         Background="Transparent"
         ShowInTaskbar="False"
-        FontFamily="{StaticResource UI.FontFamily}"
+        FlowDirection="LeftToRight"
+        FontFamily="{DynamicResource UI.FontFamily}"
         TextElement.Foreground="{DynamicResource TextPrimaryBrush}"
         TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="Grayscale"
@@ -31,7 +32,7 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <Grid Grid.Row="0" Margin="18,14,14,12" MouseLeftButtonDown="OnHeaderMouseLeftButtonDown">
+            <Grid Grid.Row="0" FlowDirection="LeftToRight" Margin="18,14,14,12" MouseLeftButtonDown="OnHeaderMouseLeftButtonDown">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -42,9 +43,9 @@
                     <materialDesign:PackIcon Kind="Firefox" Width="18" Height="18" Foreground="{DynamicResource Status.Foxy}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
 
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock x:Name="TitleText" Text="Sign in via Firefox Browser" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="accounts.firefox.com — handles CAPTCHA &amp; 2FA directly" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,1,0,0" />
+                <StackPanel Grid.Column="1" FlowDirection="{DynamicResource UI.FlowDirection}" VerticalAlignment="Center">
+                    <TextBlock x:Name="TitleText" Text="{DynamicResource Loc_foxyBrowserLoginTitle}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{DynamicResource Loc_foxyBrowserLoginSubtitle}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,1,0,0" />
                 </StackPanel>
 
                 <Button Grid.Column="2" Style="{StaticResource UI.ModalCloseButton}" VerticalAlignment="Center" ToolTip="{DynamicResource Loc_close}" Click="OnCloseClicked" WindowChrome.IsHitTestVisibleInChrome="True">

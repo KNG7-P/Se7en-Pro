@@ -24,9 +24,6 @@ internal static class UpdateIntegrity
         "release-assets.githubusercontent.com",
     };
 
-    
-    
-    
     private static readonly string[] AllowedRepositoryPaths =
     {
         "/KNG7-P/Se7en-Pro/",
@@ -35,8 +32,6 @@ internal static class UpdateIntegrity
         "/repos/CluvexStudio/Aether/",
     };
 
-    
-    
     private static readonly string[] HostsRequiringRepositoryPath =
     {
         "github.com",
@@ -108,7 +103,6 @@ internal static class UpdateIntegrity
         {
             var name = m.Groups["name"].Value.Trim();
             
-            
             var leaf = name.Replace('\\', '/').Split('/').LastOrDefault() ?? name;
             if (leaf.Equals(fileName, StringComparison.OrdinalIgnoreCase) ||
                 leaf.Equals(Path.GetFileName(fileName), StringComparison.OrdinalIgnoreCase))
@@ -140,9 +134,6 @@ internal static class UpdateIntegrity
     {
         Directory.CreateDirectory(dir);
 
-        
-        
-        
         try
         {
             var sd = new DirectorySecurity();
@@ -176,8 +167,6 @@ internal static class UpdateIntegrity
         }
         catch (Exception ex)
         {
-            
-            
             
             Debug.WriteLine("[update] could not harden the staging directory ACL: " + ex.Message);
             return false;

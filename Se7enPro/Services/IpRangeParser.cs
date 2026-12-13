@@ -121,8 +121,6 @@ public static class IpRangeParser
 
         var hostBits = 32 - prefix;
         
-        
-        
         ulong sizeU = hostBits == 32 ? (1UL << 32) : (1UL << hostBits);
         if (sizeU > CidrMaxHosts)
         {
@@ -133,8 +131,6 @@ public static class IpRangeParser
         var mask = hostBits == 32 ? 0u : ~((1u << hostBits) - 1u);
         baseAddr &= mask;
 
-        
-        
         for (ulong i = 0; i < sizeU && result.Count < MaxEntries; i++)
         {
             var addr = (uint)((ulong)baseAddr + i);
@@ -210,11 +206,6 @@ public static class IpRangeParser
         if (!IPAddress.TryParse(s, out var parsed)) return false;
         if (parsed.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) return false;
 
-        
-        
-        
-        
-        
         var canonical = parsed.ToString();
         if (!string.Equals(canonical, s.Trim(), StringComparison.Ordinal)) return false;
 
@@ -293,7 +284,6 @@ public static class IpRangeParser
             foreach (var seg in segments)
             {
                 
-                
                 for (ulong i = 0; i < seg.Count; i++)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -309,8 +299,6 @@ public static class IpRangeParser
         else
         {
             var rng = new Random();
-            
-            
             
             var seen = new HashSet<uint>(capacity: (int)Math.Min(actual, 1_000_000));
 
@@ -513,7 +501,6 @@ public static class IpRangeParser
                     yield return FormatIPv4(seg.BaseAddr);
                     continue;
                 }
-                
                 
                 ulong remaining = seg.Count;
                 ulong addr = seg.BaseAddr;

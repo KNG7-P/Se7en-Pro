@@ -186,8 +186,6 @@ public sealed class CoreUpdateService : ICoreUpdateService
             if (string.IsNullOrEmpty(downloadUrl) && !string.IsNullOrEmpty(tagName))
             {
                 
-                
-                
                 if (System.Text.RegularExpressions.Regex.IsMatch(tagName, @"^[\w.\-+]{1,100}$"))
                 {
                     downloadUrl = $"https://github.com/CluvexStudio/Aether/releases/download/{tagName}/aether-windows-x86_64.zip";
@@ -237,16 +235,10 @@ public sealed class CoreUpdateService : ICoreUpdateService
                 Loc.Of("This release does not publish a SHA256SUMS file, so the core cannot be verified. Refusing to install it."));
         }
 
-        
-        
-        
         UpdateIntegrity.EnsureTrustedUrl(updateInfo.DownloadUrl, "Core download");
         UpdateIntegrity.EnsureTrustedUrl(updateInfo.ChecksumManifestUrl, "Checksum manifest");
 
         var tempDir = Path.Combine(Path.GetTempPath(), "Se7enPro_Update_" + Guid.NewGuid().ToString("N"));
-        
-        
-        
         
         if (!UpdateIntegrity.HardenStagingDirectory(tempDir))
             _logger.LogWarning("Could not harden the core update staging directory ACL: {Dir}", tempDir);
@@ -254,8 +246,6 @@ public sealed class CoreUpdateService : ICoreUpdateService
 
         try
         {
-            
-            
             
             progress?.Report(2);
             string manifestText;
@@ -266,7 +256,6 @@ public sealed class CoreUpdateService : ICoreUpdateService
                 manifestText = await manifestResponse.Content.ReadAsStringAsync(ct);
             }
 
-            
             progress?.Report(5);
             byte[] zipBytes;
             using (var response = await _httpClient.GetAsync(updateInfo.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct))
@@ -342,9 +331,6 @@ public sealed class CoreUpdateService : ICoreUpdateService
 
             progress?.Report(84);
 
-            
-            
-            
             var stagedVersion = ReadFileVersion(extractedExe);
             if (string.IsNullOrWhiteSpace(stagedVersion))
             {
@@ -359,12 +345,9 @@ public sealed class CoreUpdateService : ICoreUpdateService
             var appResourcePath = Path.Combine(AppContext.BaseDirectory, "Resources", "aether", "aether.exe");
             var localAppCachedPath = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Se7en", "aether", EngineProcessNames.Aether);
+                BuildIdentity.AppFolderName, "aether", EngineProcessNames.Aether);
             var targets = new[] { appResourcePath, localAppCachedPath };
 
-            
-            
-            
             var backups = new Dictionary<string, byte[]>();
             foreach (var destination in targets)
             {
@@ -374,7 +357,6 @@ public sealed class CoreUpdateService : ICoreUpdateService
 
             progress?.Report(88);
 
-            
             KillRunningAetherProcesses();
 
             try
@@ -406,10 +388,6 @@ public sealed class CoreUpdateService : ICoreUpdateService
                     throw new IOException(Loc.Of("Failed to update any core target paths."));
                 }
 
-                
-                
-                
-                
 #if DEBUG
                 try
                 {
@@ -424,8 +402,6 @@ public sealed class CoreUpdateService : ICoreUpdateService
 
                 progress?.Report(94);
 
-                
-                
                 var mismatched = updatedTargets.FirstOrDefault(t =>
                     !string.Equals(UpdateIntegrity.ComputeSha256(t), exeHash, StringComparison.OrdinalIgnoreCase));
                 if (mismatched is not null)
@@ -473,7 +449,7 @@ public sealed class CoreUpdateService : ICoreUpdateService
         Collect(Path.Combine(AppContext.BaseDirectory, "Resources", "aether", "aether.exe"));
         Collect(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Se7en", "aether", EngineProcessNames.Aether));
+            BuildIdentity.AppFolderName, "aether", EngineProcessNames.Aether));
 
         foreach (var name in new[] { "Se7enPro.Aether", "aether" })
         {
@@ -605,7 +581,7 @@ public sealed class CoreUpdateService : ICoreUpdateService
 
         var localCached = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Se7en", "aether", EngineProcessNames.Aether);
+            BuildIdentity.AppFolderName, "aether", EngineProcessNames.Aether);
         if (File.Exists(localCached)) return localCached;
         if (File.Exists(appResource)) return appResource;
 
@@ -620,7 +596,7 @@ public sealed class CoreUpdateService : ICoreUpdateService
 
         var localCached = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Se7en", "tor", EngineProcessNames.Tor);
+            BuildIdentity.AppFolderName, "tor", EngineProcessNames.Tor);
         if (File.Exists(localCached)) return localCached;
         if (File.Exists(appResource)) return appResource;
 
@@ -646,7 +622,6 @@ public sealed class CoreUpdateService : ICoreUpdateService
 
             if (!proc.Start()) return "";
 
-            
             var stdout = proc.StandardOutput.ReadToEndAsync();
             _ = proc.StandardError.ReadToEndAsync();
 
@@ -678,9 +653,6 @@ public sealed class CoreUpdateService : ICoreUpdateService
             return lVer > cVer;
         }
 
-        
-        
-        
         _logger.LogWarning(
             "Not offering an update: cannot compare \"{Current}\" with \"{Latest}\"", current, latest);
         return false;

@@ -122,6 +122,17 @@ public static partial class CountryHelper
     });
 
     public static ObservableCollection<Country> BuildVeepRegions() => new(_veepRegions.Value);
+
+    private static readonly Lazy<ObservableCollection<Country>> _goolNat64Regions = new(() => new ObservableCollection<Country>
+    {
+        new("auto", "Auto"),
+        new("NL", FullName("NL")),
+        new("GB", FullName("GB")),
+        new("FI", FullName("FI")),
+        new("US", FullName("US")),
+    });
+
+    public static ObservableCollection<Country> BuildGoolNat64Regions() => new(_goolNat64Regions.Value);
 }
 
 public sealed record Country(string Code, string EnglishName) : LocalizedItem

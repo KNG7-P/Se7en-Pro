@@ -94,26 +94,43 @@ public sealed class FoxyAccountService
             FoxyConnectProxy.IsOwnProxyUri);
     }
 
+    internal ILogger Logger => _logger;
+
+    private void ApplyAntiCensorshipSettings()
+    {
+        var s = _settings.Settings;
+        FoxyNetwork.ApplyAntiCensorshipSettings(s.FirefoxHelloSplitMode, s.FirefoxIpVersion, s.FirefoxCustomEdge);
+    }
+
     public Task<FxaLoginResult> StartLoginAsync(
         string email,
         string password,
         CancellationToken ct = default,
-        Func<string, CancellationToken, Task<string>>? captchaSolver = null) =>
-        _fxa.StartLoginAsync(email, password, ct, captchaSolver);
+        Func<string, CancellationToken, Task<string>>? captchaSolver = null)
+    {
+        ApplyAntiCensorshipSettings();
+        return _fxa.StartLoginAsync(email, password, ct, captchaSolver);
+    }
 
     public Task<FxaLoginResult> SubmitVerificationCodeAsync(
         string email,
         string sessionToken,
         string code,
         CancellationToken ct = default,
-        Func<string, CancellationToken, Task<string>>? captchaSolver = null) =>
-        _fxa.SubmitVerificationCodeAsync(email, sessionToken, code, ct, captchaSolver);
+        Func<string, CancellationToken, Task<string>>? captchaSolver = null)
+    {
+        ApplyAntiCensorshipSettings();
+        return _fxa.SubmitVerificationCodeAsync(email, sessionToken, code, ct, captchaSolver);
+    }
 
     public Task<FxaLoginResult> CompleteBrowserLoginAsync(
         string? email,
         string sessionToken,
-        CancellationToken ct = default) =>
-        _fxa.CompleteBrowserLoginAsync(email, sessionToken, ct);
+        CancellationToken ct = default)
+    {
+        ApplyAntiCensorshipSettings();
+        return _fxa.CompleteBrowserLoginAsync(email, sessionToken, ct);
+    }
 
     internal string GetBrowserProxyServerArg()
     {
@@ -195,6 +212,7 @@ public sealed class FoxyAccountService
             return;
         }
 
+        ApplyAntiCensorshipSettings();
         account.IsRefreshing = true;
         try
         {
@@ -260,6 +278,43 @@ public sealed class FoxyAccountService
         {
             ct.ThrowIfCancellationRequested();
             await RefreshQuotaAsync(account, ct).ConfigureAwait(false);
+        }
+    }
+
+    public async Task<System.Collections.Generic.List<VpnCountry>> FetchLocationsAsync(CancellationToken ct = default)
+    {
+        ApplyAntiCensorshipSettings();
+        return await Guardian.FetchCountriesAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<string?> TryGetUsableProxyPassAsync(CancellationToken ct = default)
+    {
+        ApplyAntiCensorshipSettings();
+        var s = _settings.Settings;
+        var accounts = s.FirefoxAccounts.ToArray();
+        if (accounts.Length == 0)
+            return null;
+
+        var account = accounts.FirstOrDefault(a => a.Id == s.FirefoxActiveAccountId) ?? accounts[0];
+        if (!account.HasUsableCredentials)
+            return null;
+
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        if (!string.IsNullOrWhiteSpace(account.ProxyPassToken) && account.ProxyPassExpiryEpochSeconds > now + 60)
+            return account.ProxyPassToken;
+
+        try
+        {
+            await RefreshQuotaAsync(account, ct).ConfigureAwait(false);
+            return !string.IsNullOrWhiteSpace(account.ProxyPassToken) ? account.ProxyPassToken : null;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
         }
     }
 

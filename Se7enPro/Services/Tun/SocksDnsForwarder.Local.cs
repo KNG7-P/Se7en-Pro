@@ -10,32 +10,52 @@ namespace Se7enPro.Services;
 
 internal sealed partial class SocksDnsForwarder
 {
-        private async Task<byte[]?> QueryLocalAsync(byte[] query, CancellationToken ct)
+    private async Task<byte[]?> QueryLocalAsync(byte[] query, CancellationToken ct)
     {
-        var localIp = IPAddress.Parse(_split!.LocalDnsIp!);
-        for (var attempt = 0; attempt < 2; attempt++)
+        var candidates = new List<IPAddress>();
+        var list = _split!.LocalDnsIps;
+        if (list is not null)
         {
-            try
+            foreach (var raw in list)
             {
-                
-                
-                using var udp = new UdpClient();
-                udp.Client.SendTimeout = 1500;
-                udp.Client.ReceiveTimeout = 1500;
-                udp.Connect(localIp, 53);
-                await udp.SendAsync(query, query.Length);
-
-                var receiveTask = udp.ReceiveAsync(ct).AsTask();
-                var finished = await Task.WhenAny(receiveTask, Task.Delay(1500, ct));
-                if (finished != receiveTask) continue;
-
-                var response = (await receiveTask).Buffer;
-                if (!IsMatchingResponse(query, response)) continue;
-                if (IsSinkholedAnswer(response)) continue;
-                return response;
+                if (IPAddress.TryParse(raw, out var addr) && !candidates.Contains(addr))
+                    candidates.Add(addr);
             }
-            catch (OperationCanceledException) { return null; }
-            catch { }
+        }
+        var primaryRaw = _split!.LocalDnsIp;
+        if (!string.IsNullOrWhiteSpace(primaryRaw)
+            && IPAddress.TryParse(primaryRaw, out var primaryAddr)
+            && !candidates.Contains(primaryAddr))
+        {
+            candidates.Insert(0, primaryAddr);
+        }
+        if (candidates.Count == 0) return null;
+
+        var attemptsPerTarget = candidates.Count == 1 ? 2 : 1;
+        foreach (var localIp in candidates)
+        {
+            for (var attempt = 0; attempt < attemptsPerTarget; attempt++)
+            {
+                try
+                {
+                    using var udp = new UdpClient();
+                    udp.Client.SendTimeout = 1200;
+                    udp.Client.ReceiveTimeout = 1200;
+                    udp.Connect(localIp, 53);
+                    await udp.SendAsync(query, query.Length);
+
+                    var receiveTask = udp.ReceiveAsync(ct).AsTask();
+                    var finished = await Task.WhenAny(receiveTask, Task.Delay(1200, ct));
+                    if (finished != receiveTask) continue;
+
+                    var response = (await receiveTask).Buffer;
+                    if (!IsMatchingResponse(query, response)) continue;
+                    if (IsSinkholedAnswer(response)) continue;
+                    return response;
+                }
+                catch (OperationCanceledException) { return null; }
+                catch { }
+            }
         }
         return null;
     }

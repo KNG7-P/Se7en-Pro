@@ -24,11 +24,11 @@ public sealed class SettingsService : ISettingsService
     private readonly string _backupPath;
     private readonly object _writeLock = new();
 
-    
-    
     private static readonly HashSet<string> KnownKeys = BuildKnownKeys();
 
     private JsonObject? _foreignKeys;
+
+    internal static string? DirectoryOverride { get; set; }
 
     public UserSettings Settings { get; private set; } = new();
 
@@ -39,12 +39,11 @@ public sealed class SettingsService : ISettingsService
         _logger = logger;
         ProtectedSecret.Warning ??= message => _logger.LogWarning("{SecretWarning}", message);
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var dir = Path.Combine(localAppData, "Se7en");
+        var dir = DirectoryOverride ?? Path.Combine(localAppData, BuildIdentity.AppFolderName);
         Directory.CreateDirectory(dir);
         _path = Path.Combine(dir, "settings.json");
         _backupPath = Path.Combine(dir, "settings.json.last-good");
 
-        
         if (!File.Exists(_path))
         {
             var legacyPath = Path.Combine(localAppData, "Psiphon", "settings.json");
@@ -66,9 +65,6 @@ public sealed class SettingsService : ISettingsService
         return keys;
     }
 
-    
-    
-    
     private void CaptureForeignKeys(string json)
     {
         _foreignKeys = null;
@@ -125,32 +121,34 @@ public sealed class SettingsService : ISettingsService
             {
                 Settings = new UserSettings { SettingsSchemaVersion = CurrentSettingsSchema };
                 _foreignKeys = null;
+                SplitTunnelProfileStore.NormalizeAll(Settings);
                 Save();
                 return;
             }
 
             var json = File.ReadAllText(_path);
-            Settings = JsonSerializer.Deserialize<UserSettings>(UnprotectSecrets(json), JsonOpts)
+            var plain = UnprotectSecrets(json);
+            Settings = JsonSerializer.Deserialize<UserSettings>(plain, JsonOpts)
                        ?? new UserSettings();
             CaptureForeignKeys(json);
             MigrateRemovedAutoMethod();
             MigrateAetherDefaults();
+            MigrateSplitTunnelProfiles(plain);
         }
         catch (Exception ex)
         {
-            
-            
-            
             
             _logger.LogWarning(ex, "Failed to load settings from {Path}; trying the last good copy", _path);
             try
             {
                 var rescue = File.ReadAllText(_backupPath);
-                Settings = JsonSerializer.Deserialize<UserSettings>(UnprotectSecrets(rescue), JsonOpts)
+                var plainRescue = UnprotectSecrets(rescue);
+                Settings = JsonSerializer.Deserialize<UserSettings>(plainRescue, JsonOpts)
                            ?? new UserSettings();
                 CaptureForeignKeys(rescue);
                 MigrateRemovedAutoMethod();
                 MigrateAetherDefaults();
+                MigrateSplitTunnelProfiles(plainRescue);
                 return;
             }
             catch (Exception rescueEx)
@@ -181,6 +179,22 @@ public sealed class SettingsService : ISettingsService
         if (!_foreignKeys.Remove("autoLastSuccessfulMethod")) return;
 
         _logger?.LogInformation("Dropped the removed autoLastSuccessfulMethod setting");
+        Save();
+    }
+
+    private void MigrateSplitTunnelProfiles(string plainJson)
+    {
+        var migrated = SplitTunnelMigration.Migrate(Settings, plainJson);
+        SplitTunnelProfileStore.NormalizeAll(Settings);
+        if (!migrated) return;
+
+        if (_foreignKeys is not null)
+        {
+            _foreignKeys.Remove("splitTunnelMode");
+            _foreignKeys.Remove("splitTunnelEntries");
+            if (_foreignKeys.Count == 0) _foreignKeys = null;
+        }
+
         Save();
     }
 
@@ -267,11 +281,16 @@ public sealed class SettingsService : ISettingsService
 
     public void ResetToDefaults()
     {
-        var defaults = new UserSettings { SettingsSchemaVersion = CurrentSettingsSchema };
-        foreach (var prop in typeof(UserSettings).GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        lock (Settings.SyncRoot)
         {
-            if (!prop.CanRead || !prop.CanWrite) continue;
-            prop.SetValue(Settings, prop.GetValue(defaults));
+            var defaults = new UserSettings { SettingsSchemaVersion = CurrentSettingsSchema };
+            foreach (var prop in typeof(UserSettings).GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            {
+                if (!prop.CanRead || !prop.CanWrite) continue;
+                prop.SetValue(Settings, prop.GetValue(defaults));
+            }
+            _foreignKeys = null;
+            SplitTunnelProfileStore.NormalizeAll(Settings);
         }
 
         Save();
@@ -357,14 +376,6 @@ public sealed class SettingsService : ISettingsService
         return true;
     }
 
-    
-    
-    
-    
-    
-    
-    
-
     private static readonly string[] SecretKeys =
     {
         "upstreamProxyPassword",
@@ -427,9 +438,6 @@ public sealed class SettingsService : ISettingsService
                 }
             }
 
-            
-            
-            
             if (obj["v2RayConfigs"] is JsonArray configs)
             {
                 foreach (var entry in configs)
@@ -449,10 +457,8 @@ public sealed class SettingsService : ISettingsService
         }
         catch (Exception ex)
         {
-            
-            
-            _logger.LogWarning(ex, "Could not protect stored secrets; writing them unprotected");
-            return json;
+            _logger.LogError(ex, "Could not protect stored secrets; aborting write to avoid plaintext exposure");
+            throw;
         }
     }
 

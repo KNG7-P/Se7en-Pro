@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -8,6 +9,8 @@ using System.Threading.Tasks;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+using Se7enPro.Models;
 
 namespace Se7enPro.Services;
 
@@ -31,6 +34,90 @@ public static class InstalledAppsProvider
     private const int MaxResults = 600;
     private const int ShallowScanDepth = 3;
 
+    private static readonly object CacheLock = new();
+    private static readonly ConcurrentDictionary<string, ImageSource?> IconCache = new(StringComparer.OrdinalIgnoreCase);
+    private static List<InstalledAppInfo>? _cachedApps;
+    private static Dictionary<string, string>? _pathByFileName;
+
+    private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(10);
+    private static DateTime _cachedAtUtc = DateTime.MinValue;
+
+    public static ImageSource? GetOrLoadIcon(string? exePath)
+    {
+        if (string.IsNullOrWhiteSpace(exePath)) return null;
+        var clean = exePath.Trim().Trim('"');
+        if (IconCache.TryGetValue(clean, out var cached)) return cached;
+        if (!File.Exists(clean)) return null;
+        return TryExtractIcon(clean);
+    }
+
+    public static ImageSource? TryGetIconForRule(string kind, string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var normalizedKind = SplitTargetKind.Normalize(kind);
+        if (normalizedKind is SplitTargetKind.App or SplitTargetKind.ProcessPath)
+        {
+            return GetOrLoadIcon(value);
+        }
+        if (normalizedKind == SplitTargetKind.Process)
+        {
+            var path = GetCachedPathForFileName(value);
+            return path is not null ? GetOrLoadIcon(path) : null;
+        }
+        return null;
+    }
+
+    public static string? GetCachedPathForFileName(string fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName)) return null;
+
+        lock (CacheLock)
+        {
+            if (_pathByFileName is null) return null;
+            return _pathByFileName.TryGetValue(fileName.Trim(), out var path) ? path : null;
+        }
+    }
+
+    private static void Remember(List<InstalledAppInfo> apps)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var app in apps)
+        {
+            if (string.IsNullOrEmpty(app.FileName) || string.IsNullOrEmpty(app.ExePath)) continue;
+            if (!map.ContainsKey(app.FileName)) map[app.FileName] = app.ExePath;
+        }
+
+        lock (CacheLock)
+        {
+            _cachedApps = apps;
+            _pathByFileName = map;
+            _cachedAtUtc = DateTime.UtcNow;
+        }
+    }
+
+    public static IReadOnlyList<InstalledAppInfo> CachedApps
+    {
+        get
+        {
+            lock (CacheLock)
+            {
+                return _cachedApps is not null && DateTime.UtcNow - _cachedAtUtc < CacheLifetime
+                    ? _cachedApps
+                    : Array.Empty<InstalledAppInfo>();
+            }
+        }
+    }
+
+    public static void Invalidate()
+    {
+        lock (CacheLock)
+        {
+            _cachedApps = null;
+            _pathByFileName = null;
+            _cachedAtUtc = DateTime.MinValue;
+        }
+    }
+
         private static readonly string[] NoisePrefixes =
     {
         "unins", "setup", "install", "update", "vcredist", "vc_redist",
@@ -39,7 +126,6 @@ public static class InstalledAppsProvider
 
     public static Task<List<InstalledAppInfo>> LoadAsync(CancellationToken ct = default)
     {
-        
         
         var tcs = new TaskCompletionSource<List<InstalledAppInfo>>(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -62,15 +148,23 @@ public static class InstalledAppsProvider
 
     private static List<InstalledAppInfo> Load(CancellationToken ct)
     {
-        
-        
         var byPath = new Dictionary<string, InstalledAppInfo>(StringComparer.OrdinalIgnoreCase);
 
         var running = CollectRunningExePaths(ct);
 
-        foreach (var path in CollectShortcutTargets(ct))
+        foreach (var (path, shortcutName) in CollectShortcutTargets(ct))
+        {
+            AddCandidate(byPath, path, name: shortcutName, running);
+        }
+
+        foreach (var path in CollectRegistryAppPaths(ct))
         {
             AddCandidate(byPath, path, name: null, running);
+        }
+
+        foreach (var (path, displayName) in CollectRegistryUninstallApps(ct))
+        {
+            AddCandidate(byPath, path, name: displayName, running);
         }
 
         foreach (var path in running)
@@ -78,7 +172,7 @@ public static class InstalledAppsProvider
             AddCandidate(byPath, path, name: null, running);
         }
 
-        if (byPath.Count == 0)
+        if (byPath.Count < 20)
         {
             foreach (var path in ShallowScanInstallRoots(ct))
             {
@@ -87,16 +181,23 @@ public static class InstalledAppsProvider
         }
 
         var list = byPath.Values
-            .OrderByDescending(a => a.IsRunning)
+            .OrderBy(a => IsWindowsSystemPath(a.ExePath) ? 1 : 0)
+            .ThenByDescending(a => a.IsRunning)
             .ThenBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase)
             .Take(MaxResults)
             .ToList();
 
         LoadIcons(list, ct);
+        Remember(list);
         return list;
     }
 
-    
+    private static readonly string WindowsDirPrefix =
+        Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd('\\') + "\\";
+
+    private static bool IsWindowsSystemPath(string exePath) =>
+        !string.IsNullOrEmpty(exePath)
+        && exePath.StartsWith(WindowsDirPrefix, StringComparison.OrdinalIgnoreCase);
 
     private static void AddCandidate(
         Dictionary<string, InstalledAppInfo> byPath,
@@ -105,6 +206,7 @@ public static class InstalledAppsProvider
         HashSet<string> running)
     {
         if (string.IsNullOrWhiteSpace(exePath)) return;
+        exePath = exePath.Trim().Trim('"');
         if (!exePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return;
         if (byPath.ContainsKey(exePath)) return;
 
@@ -112,9 +214,17 @@ public static class InstalledAppsProvider
         if (IsNoise(fileName)) return;
         if (!File.Exists(exePath)) return;
 
+        var resolvedName = DescribeExe(exePath, fileName);
+        var fallbackStem = Path.GetFileNameWithoutExtension(fileName);
+        if (string.Equals(resolvedName, fallbackStem, StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(name))
+        {
+            resolvedName = name.Trim();
+        }
+
         byPath[exePath] = new InstalledAppInfo
         {
-            Name = name ?? DescribeExe(exePath, fileName),
+            Name = resolvedName,
             ExePath = exePath,
             FileName = fileName,
             IsRunning = running.Contains(exePath),
@@ -149,8 +259,6 @@ public static class InstalledAppsProvider
         return Path.GetFileNameWithoutExtension(fileName);
     }
 
-    
-
     private static HashSet<string> CollectRunningExePaths(CancellationToken ct)
     {
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -176,7 +284,101 @@ public static class InstalledAppsProvider
         return paths;
     }
 
-    private static IEnumerable<string> CollectShortcutTargets(CancellationToken ct)
+    private static IEnumerable<string> CollectRegistryAppPaths(CancellationToken ct)
+    {
+        const string subKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths";
+        foreach (var root in new[] { Registry.LocalMachine, Registry.CurrentUser })
+        {
+            RegistryKey? key = null;
+            try { key = root.OpenSubKey(subKey); } catch { }
+            if (key is null) continue;
+
+            using (key)
+            {
+                string[] subNames;
+                try { subNames = key.GetSubKeyNames(); } catch { continue; }
+                foreach (var name in subNames)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    string? exe = null;
+                    try
+                    {
+                        using var appKey = key.OpenSubKey(name);
+                        var raw = appKey?.GetValue(null) as string;
+                        exe = ExtractExePath(raw);
+                    }
+                    catch { }
+                    if (exe is not null) yield return exe;
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<(string Path, string? DisplayName)> CollectRegistryUninstallApps(CancellationToken ct)
+    {
+        var hives = new (RegistryKey Root, string SubKey)[]
+        {
+            (Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (Registry.LocalMachine, @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (Registry.CurrentUser, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+        };
+
+        foreach (var (root, subKey) in hives)
+        {
+            RegistryKey? key = null;
+            try { key = root.OpenSubKey(subKey); } catch { }
+            if (key is null) continue;
+
+            using (key)
+            {
+                string[] subNames;
+                try { subNames = key.GetSubKeyNames(); } catch { continue; }
+                foreach (var name in subNames)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    string? exe = null;
+                    string? displayName = null;
+                    try
+                    {
+                        using var entry = key.OpenSubKey(name);
+                        if (entry is null) continue;
+                        displayName = (entry.GetValue("DisplayName") as string)?.Trim();
+                        var iconSpec = entry.GetValue("DisplayIcon") as string;
+                        exe = ExtractExePath(iconSpec);
+                    }
+                    catch { }
+
+                    if (exe is not null && !IsSystemPath(exe))
+                    {
+                        yield return (exe, displayName);
+                    }
+                }
+            }
+        }
+    }
+
+    private static string? ExtractExePath(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var s = raw.Trim();
+        if (s.StartsWith('"'))
+        {
+            var endQuote = s.IndexOf('"', 1);
+            if (endQuote > 1) s = s[1..endQuote];
+        }
+        else
+        {
+            var comma = s.LastIndexOf(',');
+            if (comma > 0 && int.TryParse(s[(comma + 1)..].Trim(), out _))
+            {
+                s = s[..comma];
+            }
+        }
+        s = Environment.ExpandEnvironmentVariables(s.Trim().Trim('"'));
+        return s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? s : null;
+    }
+
+    private static IEnumerable<(string TargetPath, string? ShortcutName)> CollectShortcutTargets(CancellationToken ct)
     {
         var roots = new[]
         {
@@ -211,7 +413,11 @@ public static class InstalledAppsProvider
             {
                 ct.ThrowIfCancellationRequested();
                 var target = ResolveShortcut(shell, link);
-                if (target is not null) yield return target;
+                if (target is not null)
+                {
+                    var lnkName = Path.GetFileNameWithoutExtension(link);
+                    yield return (target, lnkName);
+                }
             }
         }
     }
@@ -293,8 +499,6 @@ public static class InstalledAppsProvider
             && p.StartsWith(root, StringComparison.OrdinalIgnoreCase);
     }
 
-    
-
     private static void LoadIcons(List<InstalledAppInfo> apps, CancellationToken ct)
     {
         var options = new ParallelOptions
@@ -316,17 +520,24 @@ public static class InstalledAppsProvider
 
     private static ImageSource? TryExtractIcon(string exePath)
     {
+        if (IconCache.TryGetValue(exePath, out var cached)) return cached;
+
         System.Drawing.Icon? icon = null;
         try
         {
             icon = System.Drawing.Icon.ExtractAssociatedIcon(exePath);
-            if (icon is null) return null;
+            if (icon is null)
+            {
+                IconCache[exePath] = null;
+                return null;
+            }
 
             var source = Imaging.CreateBitmapSourceFromHIcon(
                 icon.Handle,
                 System.Windows.Int32Rect.Empty,
                 BitmapSizeOptions.FromEmptyOptions());
             source.Freeze();
+            IconCache[exePath] = source;
             return source;
         }
         catch

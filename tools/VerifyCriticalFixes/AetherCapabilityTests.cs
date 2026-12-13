@@ -78,8 +78,8 @@ internal static class AetherCapabilityTests
         if (exe is not null)
         {
             var v = AetherCapabilities.Version(exe);
-            Check(v.Contains("2.4.0", StringComparison.Ordinal),
-                  "the bundled core reports 2.4.0, so this check has something to compare", v);
+            Check(v.Contains("2.5.0", StringComparison.Ordinal),
+                  "the bundled core reports 2.5.0, so this check has something to compare", v);
         }
 
         return f;
@@ -241,6 +241,64 @@ internal static class AetherCapabilityTests
         args.Clear();
         AetherExtras.AddOptional(args, new UserSettings(), exe, ConnectionMethod.Masque);
         Check(!args.Contains("--masque-sni"), "a blank SNI leaves aether's default alone");
+
+        Check(MasqueSniProbe.PresetSnis.Contains("chatgpt.com", StringComparer.OrdinalIgnoreCase) &&
+              MasqueSniProbe.PresetSnis.Contains("github.com", StringComparer.OrdinalIgnoreCase) &&
+              MasqueSniProbe.PresetSnis.Contains("tgju.org", StringComparer.OrdinalIgnoreCase) &&
+              MasqueSniProbe.PresetSnis.Distinct(StringComparer.OrdinalIgnoreCase).Count() == MasqueSniProbe.PresetSnis.Count,
+              "MasqueSniProbe exposes deduplicated preset SNIs including chatgpt.com/github.com/tgju.org");
+
+        var parsedEp = MasqueSniProbe.TryParseManualIpv4Endpoint("162.159.198.1:443");
+        Check(parsedEp is { Port: 443 } ep && ep.Ip.ToString() == "162.159.198.1" &&
+              MasqueSniProbe.TryParseManualIpv4Endpoint("[2606:4700::1]:443") is null &&
+              MasqueSniProbe.TryParseManualIpv4Endpoint("not-an-ip") is null,
+              "MasqueSniProbe.TryParseManualIpv4Endpoint parses IPv4:port and rejects IPv6/hostnames");
+
+        args.Clear();
+        AetherExtras.AddOptional(args,
+            new UserSettings
+            {
+                AetherHandshakeVia = "de",
+                AetherMasqueTransport = "h3",
+            },
+            exe, ConnectionMethod.Masque);
+        var hvIdx = args.IndexOf("--handshake-via");
+        Check(hvIdx >= 0 && args[hvIdx + 1] == "DE",
+              "--handshake-via emits uppercased country code on HTTP/3", string.Join(' ', args));
+
+        args.Clear();
+        AetherExtras.AddOptional(args,
+            new UserSettings
+            {
+                AetherHandshakeVia = "DE",
+                AetherMasqueTransport = "h2",
+            },
+            exe, ConnectionMethod.Masque);
+        Check(!args.Contains("--handshake-via"),
+              "--handshake-via is withheld on HTTP/2 where QUIC migration is unavailable");
+
+        args.Clear();
+        AetherExtras.AddOptional(args,
+            new UserSettings
+            {
+                AetherGoolMode = "masque",
+                AetherGoolNat64 = "gb",
+            },
+            exe, ConnectionMethod.WarpOnWarp);
+        var natIdx = args.IndexOf("--nat64");
+        Check(natIdx >= 0 && args[natIdx + 1] == "GB",
+              "--nat64 forwards selected NAT64 exit country on WireGuard-over-MASQUE gool", string.Join(' ', args));
+
+        args.Clear();
+        AetherExtras.AddOptional(args,
+            new UserSettings
+            {
+                AetherGoolMode = "classic",
+                AetherGoolNat64 = "GB",
+            },
+            exe, ConnectionMethod.WarpOnWarp);
+        Check(!args.Contains("--nat64"),
+              "--nat64 is withheld on classic WARP-in-WARP");
 
         var levers = new UserSettings
         {
@@ -454,10 +512,13 @@ internal static class AetherCapabilityTests
         }
 
         var version = AetherCapabilities.Version(exe);
-        Check(version.Contains("2.4.0", StringComparison.Ordinal),
-              "the bundled aether reports 2.4.0", version);
+        Check(version.Contains("2.5.0", StringComparison.Ordinal),
+              "the bundled aether reports 2.5.0", version);
         Check(version.StartsWith("aether", StringComparison.OrdinalIgnoreCase),
               "the banner reads like a version line", version);
+
+        Check(AetherCapabilities.Supports(exe, "--handshake-via"), "the bundled build has --handshake-via");
+        Check(AetherCapabilities.Supports(exe, "--nat64"), "the bundled build has --nat64");
 
         Check(AetherCapabilities.Supports(exe, "--gool"), "the bundled build has --gool");
         Check(AetherCapabilities.Supports(exe, "--gool-classic"),

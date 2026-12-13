@@ -8,7 +8,7 @@ public sealed class StartupRegistration : IStartupRegistration
 {
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
-    private const string ValueName = "Se7enPro";
+    private static readonly string ValueName = BuildIdentity.RunValueName;
 
     public const string AutostartArg = "--autostart";
 
@@ -21,12 +21,6 @@ public sealed class StartupRegistration : IStartupRegistration
             var stored = key.GetValue(ValueName) as string;
             if (string.IsNullOrEmpty(stored)) return false;
 
-            
-            
-            
-            
-            
-            
             var exe = StoredExecutable(stored);
             if (exe is null) return false;
 
@@ -53,15 +47,11 @@ public sealed class StartupRegistration : IStartupRegistration
             return v[1..close];
         }
 
-        
-        
-        
         var firstSpace = v.IndexOf(' ');
         if (firstSpace == 0) return null;
         if (firstSpace < 0) return v;
         if (v.Contains('"', StringComparison.Ordinal)) return null;
 
-        
         var token = v[..firstSpace];
         return token.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? token : null;
     }
@@ -81,7 +71,6 @@ public sealed class StartupRegistration : IStartupRegistration
             }
             else
             {
-                
                 
                 var stored = key.GetValue(ValueName) as string;
                 var exe = stored is null ? null : StoredExecutable(stored);
@@ -113,10 +102,6 @@ public sealed class StartupRegistration : IStartupRegistration
         var path = Environment.ProcessPath ?? "";
         if (string.IsNullOrEmpty(path)) return "";
 
-        
-        
-        
-        
         var leaf = Path.GetFileName(path);
         if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(leaf, "dotnet.exe", StringComparison.OrdinalIgnoreCase) ||
@@ -125,8 +110,6 @@ public sealed class StartupRegistration : IStartupRegistration
             return "";
         }
 
-        
-        
         return $"\"{path}\" {AutostartArg}";
     }
 }

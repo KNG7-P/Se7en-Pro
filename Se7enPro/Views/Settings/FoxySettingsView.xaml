@@ -28,9 +28,6 @@
                                 <TextBlock Style="{StaticResource Settings.SectionSubtitle}" Text="{DynamicResource Loc_foxyAccountsSubtitle}" Margin="0,2,0,0" />
                             </StackPanel>
                             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button Style="{StaticResource UI.GhostButton}" Width="32" Height="32" Padding="0" Margin="0,0,8,0" Command="{Binding Foxy.RefreshAllQuotasCommand}" ToolTip="{DynamicResource Loc_foxyRefreshAll}" AutomationProperties.Name="{DynamicResource Loc_foxyRefreshAll}">
-                                    <materialDesign:PackIcon Kind="Refresh" Width="14" Height="14" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Button>
                                 <Button Style="{StaticResource UI.PrimaryButton}" Padding="14,0" Height="32" VerticalAlignment="Center" Command="{Binding Foxy.AddAccountCommand}" AutomationProperties.Name="{DynamicResource Loc_foxyAddAccount}">
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <materialDesign:PackIcon Kind="AccountPlusOutline" Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -66,7 +63,7 @@
                                                     <materialDesign:PackIcon Kind="Firefox" Width="18" Height="18" Foreground="{DynamicResource Status.Foxy}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                 </Border>
 
-                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                                     <StackPanel Orientation="Horizontal">
                                                         <TextBlock Text="{Binding Email}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                                         <Border Margin="8,0,0,0" Padding="6,1.5" CornerRadius="4" Background="{DynamicResource Status.FoxySoft}" VerticalAlignment="Center" Visibility="{Binding IsActive, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -74,51 +71,17 @@
                                                         </Border>
                                                         <ProgressBar Width="12" Height="12" IsIndeterminate="True" Style="{StaticResource MaterialDesignCircularProgressBar}" Foreground="{DynamicResource Status.Foxy}" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="{Binding IsRefreshing, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                                     </StackPanel>
-                                                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                                                        <TextBlock Text="{Binding LastCheckedText}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-                                                        <TextBlock Text="{Binding QuotaResetDisplay}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" Margin="10,0,0,0" VerticalAlignment="Center" />
-                                                    </StackPanel>
                                                 </StackPanel>
 
                                                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                                     <Button Style="{StaticResource UI.GhostButton}" Height="26" Padding="9,0" Margin="0,0,6,0" Command="{Binding DataContext.Foxy.SetActiveAccountCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" ToolTip="{DynamicResource Loc_foxyMakeActive}" AutomationProperties.Name="{DynamicResource Loc_foxyMakeActive}" Visibility="{Binding IsActive, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
                                                         <TextBlock Text="{DynamicResource Loc_foxyMakeActive}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
                                                     </Button>
-                                                    <Button Style="{StaticResource UI.GhostButton}" Width="28" Height="26" Padding="0" Margin="0,0,4,0" Command="{Binding DataContext.Foxy.RefreshQuotaCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" ToolTip="{DynamicResource Loc_foxyRefreshQuota}" AutomationProperties.Name="{DynamicResource Loc_foxyRefreshQuota}">
-                                                        <materialDesign:PackIcon Kind="Refresh" Width="13" Height="13" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                    </Button>
                                                     <Button Style="{StaticResource UI.GhostButton}" Width="28" Height="26" Padding="0" Command="{Binding DataContext.Foxy.RemoveAccountCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" ToolTip="{DynamicResource Loc_foxyRemove}" AutomationProperties.Name="{DynamicResource Loc_foxyRemove}">
                                                         <materialDesign:PackIcon Kind="DeleteOutline" Width="13" Height="13" Foreground="{DynamicResource DangerBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                     </Button>
                                                 </StackPanel>
                                             </Grid>
-
-                                            
-                                            <Grid Margin="0,12,0,5">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{Binding QuotaSummaryText}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="1" Text="{Binding QuotaUsedDisplay}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-                                            </Grid>
-                                            <ProgressBar Height="6" Maximum="100" Value="{Binding QuotaRemainingPercentage, Mode=OneWay}" Foreground="{Binding QuotaProgressBarColor, Converter={StaticResource HexToBrush}}" Background="{DynamicResource Surface.SubtleBg}" AutomationProperties.Name="{DynamicResource Loc_foxyQuotaRemaining}">
-                                                <ProgressBar.Template>
-                                                    <ControlTemplate TargetType="ProgressBar">
-                                                        <Grid>
-                                                            <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="3" />
-                                                            <Border x:Name="PART_Indicator" HorizontalAlignment="Left" Background="{TemplateBinding Foreground}" CornerRadius="3" />
-                                                        </Grid>
-                                                    </ControlTemplate>
-                                                </ProgressBar.Template>
-                                            </ProgressBar>
-
-                                            <Border Background="{DynamicResource Status.DangerSoft}" BorderBrush="{DynamicResource Status.DangerBorder}" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,8,0,0" Visibility="{Binding HasQuotaError, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <materialDesign:PackIcon Kind="AlertCircleOutline" Width="13" Height="13" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                                    <TextBlock Text="{Binding QuotaErrorMessage}" FontSize="10.5" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                                </StackPanel>
-                                            </Border>
                                         </StackPanel>
                                     </Border>
                                 </DataTemplate>
@@ -268,6 +231,133 @@
                                 </StackPanel>
                             </Grid>
                         </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Settings.Card}">
+                    <StackPanel HorizontalAlignment="Stretch">
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Style="{StaticResource Settings.SectionIconBadge}" Background="{DynamicResource Status.FoxySoft}" BorderBrush="{DynamicResource Status.FoxyBorder}">
+                                <materialDesign:PackIcon Kind="ShieldLockOutline" Width="16" Height="16" Foreground="{DynamicResource Status.Foxy}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <TextBlock Style="{StaticResource Settings.SectionTitle}" Text="{DynamicResource Loc_foxyEvasionTitle}" />
+                                <TextBlock Style="{StaticResource Settings.SectionSubtitle}" Text="{DynamicResource Loc_foxyEvasionSubtitle}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Border Padding="0,9">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{DynamicResource Loc_foxyHelloSplitTitle}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    <TextBlock Text="{DynamicResource Loc_foxyHelloSplitDesc}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ComboBox Grid.Column="1" Width="220" Style="{StaticResource UI.CustomComboBox}"
+                                          ItemsSource="{Binding Foxy.HelloSplitOptions}" DisplayMemberPath="Display" SelectedValuePath="Key"
+                                          SelectedValue="{Binding Foxy.HelloSplitMode, Mode=TwoWay}"
+                                          AutomationProperties.Name="{DynamicResource Loc_foxyHelloSplitTitle}" />
+                            </Grid>
+                        </Border>
+
+                        <Border Padding="0,9">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{DynamicResource Loc_foxyIpVersionTitle}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    <TextBlock Text="{DynamicResource Loc_foxyIpVersionDesc}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ComboBox Grid.Column="1" Width="220" Style="{StaticResource UI.CustomComboBox}"
+                                          ItemsSource="{Binding Foxy.IpVersionOptions}" DisplayMemberPath="Display" SelectedValuePath="Key"
+                                          SelectedValue="{Binding Foxy.IpVersion, Mode=TwoWay}"
+                                          AutomationProperties.Name="{DynamicResource Loc_foxyIpVersionTitle}" />
+                            </Grid>
+                        </Border>
+
+                        <StackPanel Margin="0,8,0,0">
+                            <TextBlock Text="{DynamicResource Loc_foxyCustomEdgeTitle}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                            <TextBlock Text="{DynamicResource Loc_foxyCustomEdgeDesc}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,6" TextWrapping="Wrap" />
+                            <TextBox Style="{StaticResource UI.CustomTextBox}" Height="40"
+                                     FlowDirection="LeftToRight"
+                                     Text="{Binding Foxy.CustomEdge, UpdateSourceTrigger=PropertyChanged}"
+                                     materialDesign:HintAssist.Hint="151.101.0.0/16 or 146.75.77.91"
+                                     AutomationProperties.Name="{DynamicResource Loc_foxyCustomEdgeTitle}" />
+                        </StackPanel>
+
+                        <Border Height="1" Margin="0,12,0,4" Background="{DynamicResource BorderBrushDefault}" Opacity="0.6" />
+
+                        <Border Padding="0,9">
+                            <StackPanel>
+                                <Grid VerticalAlignment="Center">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <TextBlock Text="{DynamicResource Loc_mtu}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        <TextBlock Text="{DynamicResource Loc_shardMtuDescShort}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <Grid Grid.Column="1">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Width="96" Height="36" Style="{StaticResource UI.CustomTextBox}"
+                                                 FlowDirection="LeftToRight"
+                                                 Text="{Binding Foxy.FoxyMtu, UpdateSourceTrigger=LostFocus}"
+                                                 materialDesign:HintAssist.Hint="1280"
+                                                 FontFamily="{StaticResource UI.MonoFontFamily}"
+                                                 AutomationProperties.Name="{DynamicResource Loc_mtu}" />
+                                        <Button Grid.Column="1" Margin="8,0,0,0"
+                                                Command="{Binding Foxy.ScanFoxyMtuCommand}"
+                                                IsEnabled="{Binding Foxy.IsScanningFoxyMtu, Converter={StaticResource InverseBool}}"
+                                                Style="{StaticResource UI.GhostButton}" Padding="12,0" Cursor="Hand"
+                                                AutomationProperties.Name="{DynamicResource Loc_mtuFind}">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <materialDesign:PackIcon Kind="Magnify" Width="14" Height="14" Margin="0,0,5,0"
+                                                                         Visibility="{Binding Foxy.IsScanningFoxyMtu, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                                <ProgressBar Width="14" Height="14" IsIndeterminate="True"
+                                                             Style="{StaticResource MaterialDesignCircularProgressBar}"
+                                                             Margin="0,0,5,0" Foreground="{DynamicResource Brand.AccentBrush}"
+                                                             Visibility="{Binding Foxy.IsScanningFoxyMtu, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                                <TextBlock Text="{DynamicResource Loc_mtuFind}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+                                </Grid>
+                                <TextBlock Text="{Binding Foxy.FoxyMtuStatus}"
+                                           Visibility="{Binding Foxy.HasFoxyMtuStatus, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                           FontSize="11" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Padding="0,9">
+                            <Grid VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <TextBlock Text="{DynamicResource Loc_shardAutoScanMtuTitle}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    <TextBlock Text="{DynamicResource Loc_shardAutoScanMtuDesc}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleButton Grid.Column="1"
+                                              IsChecked="{Binding Foxy.FoxyAutoScanMtu, Mode=TwoWay}"
+                                              Style="{StaticResource MaterialDesignSwitchToggleButton}"
+                                              VerticalAlignment="Center" Cursor="Hand"
+                                              AutomationProperties.Name="{DynamicResource Loc_shardAutoScanMtuTitle}" />
+                            </Grid>
+                        </Border>
                     </StackPanel>
                 </Border>
             </StackPanel>

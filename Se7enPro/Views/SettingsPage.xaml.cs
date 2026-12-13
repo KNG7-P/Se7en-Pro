@@ -25,8 +25,12 @@ public partial class SettingsPage : UserControl
                 vm.PropertyChanged += OnViewModelPropertyChanged;
             }
         };
-        DataContextChanged += (_, _) =>
+        DataContextChanged += (_, e) =>
         {
+            if (e.OldValue is SettingsViewModel oldVm)
+            {
+                oldVm.PropertyChanged -= OnViewModelPropertyChanged;
+            }
             if (DataContext is SettingsViewModel vm)
             {
                 UpdateActiveTabContent();

@@ -12,8 +12,6 @@ public abstract partial class PageViewModelBase : ObservableObject, IDisposable
     protected PageViewModelBase()
     {
         
-        
-        
         Loc.Changed += OnLocaleChanged;
         _localeSubscribed = true;
     }
@@ -31,7 +29,7 @@ public abstract partial class PageViewModelBase : ObservableObject, IDisposable
         Loc.Changed -= OnLocaleChanged;
     }
 
-        private void OnLocaleChanged() => OnPropertyChanged(new PropertyChangedEventArgs(string.Empty));
+        protected virtual void OnLocaleChanged() => OnPropertyChanged(new PropertyChangedEventArgs(string.Empty));
 
         public abstract string Title { get; }
 

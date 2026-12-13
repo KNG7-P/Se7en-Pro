@@ -103,7 +103,7 @@
         </Border>
 
         
-        <Border Grid.Row="1" Background="{DynamicResource Surface.LogBoxBg}" BorderBrush="{DynamicResource Surface.LogBoxBorder}" BorderThickness="1" CornerRadius="14" Padding="4">
+        <Border Grid.Row="1" FlowDirection="LeftToRight" Background="{DynamicResource Surface.LogBoxBg}" BorderBrush="{DynamicResource Surface.LogBoxBorder}" BorderThickness="1" CornerRadius="14" Padding="4">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />

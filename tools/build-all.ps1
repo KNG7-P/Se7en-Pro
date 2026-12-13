@@ -127,6 +127,8 @@ foreach ($isFd in $variants) {
                 --nologo `
                 --no-self-contained `
                 -p:PublishSingleFile=false `
+                -p:PublishReadyToRun=false `
+                -p:TargetLatestRuntimePatch=false `
                 -p:DebugType=none `
                 -p:DebugSymbols=false `
                 -o $staging

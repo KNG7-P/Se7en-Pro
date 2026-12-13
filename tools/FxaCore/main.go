@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/subtle"
 	"crypto/tls"
 	"encoding/base64"
 	"fmt"
@@ -23,7 +24,17 @@ import (
 var (
 	sessionCache  = utls.NewLRUClientSessionCache(64)
 	transportPool sync.Map
+	authToken     = os.Getenv("FXACORE_TOKEN")
 )
+
+type bufferedConn struct {
+	net.Conn
+	r *bufio.Reader
+}
+
+func (b *bufferedConn) Read(p []byte) (int, error) {
+	return b.r.Read(p)
+}
 
 func main() {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -50,6 +61,14 @@ func main() {
 }
 
 func handleForward(w http.ResponseWriter, r *http.Request) {
+	if authToken != "" {
+		got := r.Header.Get("X-Fxa-Auth")
+		if subtle.ConstantTimeCompare([]byte(got), []byte(authToken)) != 1 {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+	}
+
 	targetRaw := r.Header.Get("X-Fxa-Target")
 	if targetRaw == "" {
 		http.Error(w, "missing X-Fxa-Target header", http.StatusBadRequest)
@@ -246,5 +265,5 @@ func dialWithOptionalProxy(ctx context.Context, network, address, proxyRaw strin
 		_ = conn.Close()
 		return nil, fmt.Errorf("proxy CONNECT returned HTTP %d", resp.StatusCode)
 	}
-	return conn, nil
+	return &bufferedConn{Conn: conn, r: br}, nil
 }

@@ -103,11 +103,14 @@ internal static partial class Program
               $"data plane works (HTTP via TUN→tun2socks→SOCKS returned '{body.Trim()}')");
         Check(socks.ConnectsServed >= 1, $"mock SOCKS received the CONNECT (served={socks.ConnectsServed})");
 
+        var profile = SplitTunnelProfileStore.CreateProfile(settings.Settings, "Test")!;
+        profile.DefaultOutbound = SplitOutbound.Proxy;
+        SplitTunnelProfileStore.SetApplication(profile, SplitTargetKind.Ip, "8.8.8.8/32", SplitRouteAction.Bypass);
+        SplitTunnelProfileStore.SetApplication(profile, SplitTargetKind.Domain, "https://www.digikala.com/", SplitRouteAction.Bypass);
+        SplitTunnelProfileStore.SetApplication(profile, SplitTargetKind.Domain, "https://www.whatismyip.com/", SplitRouteAction.Bypass);
+        SplitTunnelProfileStore.SetActive(settings.Settings, profile.Id);
+        SplitTunnelProfileStore.Touch();
         settings.Settings.SplitTunnelEnabled = true;
-        settings.Settings.SplitTunnelMode = "exclude";
-        settings.Settings.SplitTunnelEntries.Add(new SplitTunnelEntry { Kind = "ip", Value = "8.8.8.8/32" });
-        settings.Settings.SplitTunnelEntries.Add(new SplitTunnelEntry { Kind = "domain", Value = "https://www.digikala.com/" });
-        settings.Settings.SplitTunnelEntries.Add(new SplitTunnelEntry { Kind = "domain", Value = "https://www.whatismyip.com/" });
         settings.Save(); 
         await Task.Delay(2000);
 
@@ -163,40 +166,47 @@ internal static partial class Program
             Check(false, $"route verification failed: {ex.Message}");
         }
 
-        settings.Settings.SplitTunnelMode = "include";
+        SplitTunnelProfileStore.SetApplication(profile, SplitTargetKind.Domain, "https://www.whatismyip.com/", SplitRouteAction.Tunnel);
+        SplitTunnelProfileStore.SetApplication(profile, SplitTargetKind.Domain, "blocked.example.com", SplitRouteAction.Block);
         settings.Save();
         await Task.Delay(2500);
 
         routes4 = await RoutePrintAsync("-4");
-        Check(!routes4.Contains("128.0.0.0"),
-              "catch-all 128.0.0.0/1 removed when switching to 'include' mode");
+        Check(routes4.Contains("128.0.0.0"),
+              "catch-all 128.0.0.0/1 stays active in profile split mode");
         Check(routes4.Contains("8.8.8.8"),
-              "static include route 8.8.8.8/32 present in 'include' mode");
+              "static bypass route 8.8.8.8/32 remains isolated after Tunnel/Block edits");
         try
         {
-            var incName = $"inc{Environment.TickCount64:x}.whatismyip.com";
-            var incAddrs = await Dns.GetHostAddressesAsync(incName);
-            Check(incAddrs.Any(a => a.Equals(IPAddress.Parse("203.0.113.99"))),
-                  $"included domain '{incName}' answered through the tunnel in 'include' mode");
+            var tunMovedName = $"tun{Environment.TickCount64:x}.whatismyip.com";
+            var tunMovedAddrs = await Dns.GetHostAddressesAsync(tunMovedName);
+            Check(tunMovedAddrs.Any(a => a.Equals(IPAddress.Parse("203.0.113.99"))),
+                  $"domain '{tunMovedName}' moved to Tunnel mode answers through the tunnel");
         }
         catch (Exception ex)
         {
-            Check(false, $"include-domain DNS failed: {ex.GetBaseException().Message}");
+            Check(false, $"tunnel-moved domain DNS failed: {ex.GetBaseException().Message}");
         }
         try
         {
-            var nonIncName = $"noninc{Environment.TickCount64:x}.example.com";
-            var nonIncAddrs = await Dns.GetHostAddressesAsync(nonIncName);
-            Check(nonIncAddrs.Any(a => a.Equals(IPAddress.Parse(UdpFakeDnsServer.LocalMarker))),
-                  $"non-included domain '{nonIncName}' answered by LOCAL resolver in 'include' mode");
+            var blockedName = $"sub{Environment.TickCount64:x}.blocked.example.com";
+            IPAddress[] blockedAddrs = Array.Empty<IPAddress>();
+            try
+            {
+                blockedAddrs = await Dns.GetHostAddressesAsync(blockedName);
+            }
+            catch (System.Net.Sockets.SocketException)
+            {
+            }
+            Check(blockedAddrs.Length == 0,
+                  $"blocked domain '{blockedName}' returns no addresses");
         }
         catch (Exception ex)
         {
-            Check(false, $"non-included domain DNS failed: {ex.GetBaseException().Message}");
+            Check(false, $"blocked domain DNS failed unexpectedly: {ex.GetBaseException().Message}");
         }
 
         settings.Settings.SplitTunnelEnabled = false;
-        settings.Settings.SplitTunnelMode = "exclude";
         settings.Settings.TunMethod = "zeptun";
         var zeptunServesBefore = socks.ConnectsServed;
         settings.Save();
@@ -228,7 +238,6 @@ internal static partial class Program
               $"Zeptun forwarded TCP CONNECT to SOCKS5 (served={socks.ConnectsServed})");
 
         settings.Settings.SplitTunnelEnabled = false;
-        settings.Settings.SplitTunnelMode = "exclude";
         settings.Settings.TunMethod = "mihomo";
         var mihomoServesBefore = socks.ConnectsServed;
         settings.Save();
@@ -416,10 +425,16 @@ internal static partial class Program
 
                 Console.WriteLine();
                 Console.WriteLine($"--- Testing Tunnel Method: {method.ToUpperInvariant()} ---");
+                var liveProfile = SplitTunnelProfileStore.ResolveActive(settings.Settings)
+                    ?? SplitTunnelProfileStore.CreateProfile(settings.Settings, "Live")!;
+                SplitTunnelProfileStore.SetActive(settings.Settings, liveProfile.Id);
                 settings.Settings.TunMethod = method;
                 settings.Settings.SplitTunnelEnabled = false;
-                settings.Settings.SplitTunnelMode = "exclude";
-                settings.Settings.SplitTunnelEntries.Clear();
+                liveProfile.DefaultOutbound = SplitOutbound.Proxy;
+                liveProfile.Bypass.Clear();
+                liveProfile.Tunnel.Clear();
+                liveProfile.Block.Clear();
+                SplitTunnelProfileStore.Touch();
 
                 if (tun.State == TunState.Off)
                 {
@@ -455,9 +470,11 @@ internal static partial class Program
                       $"[{method} | Full Tunnel] icanhazip.com routed through VPN ({fullIcanhaz})");
 
                 settings.Settings.SplitTunnelEnabled = true;
-                settings.Settings.SplitTunnelMode = "exclude";
-                settings.Settings.SplitTunnelEntries.Clear();
-                settings.Settings.SplitTunnelEntries.Add(new SplitTunnelEntry { Kind = "domain", Value = "ip-api.com" });
+                liveProfile.DefaultOutbound = SplitOutbound.Proxy;
+                liveProfile.Bypass.Clear();
+                liveProfile.Tunnel.Clear();
+                liveProfile.Block.Clear();
+                SplitTunnelProfileStore.SetApplication(liveProfile, SplitTargetKind.Domain, "ip-api.com", SplitRouteAction.Bypass);
                 Check(await ApplyAndWaitAsync(), $"[{method} | Split Exclude] TUN Running");
 
                 var exIpApi = await FetchIpApiWithRetryAsync(directHttp, expectVpn: false, baselineIpApi.Ip);
@@ -474,28 +491,11 @@ internal static partial class Program
                       $"[{method} | Split Exclude] non-excluded icanhazip.com routed through VPN ({exIcanhaz})");
 
                 settings.Settings.SplitTunnelEnabled = true;
-                settings.Settings.SplitTunnelMode = "include";
-                settings.Settings.SplitTunnelEntries.Clear();
-                settings.Settings.SplitTunnelEntries.Add(new SplitTunnelEntry { Kind = "domain", Value = "ip-api.com" });
-                Check(await ApplyAndWaitAsync(), $"[{method} | Split Include] TUN Running");
-
-                var incIpApi = await FetchIpApiWithRetryAsync(directHttp, expectVpn: true, baselineIpApi.Ip);
-                var incIpify = await FetchIpTextWithRetryAsync(directHttp, "https://api.ipify.org", expectVpn: false, baselineIpApi.Ip);
-                var incIcanhaz = await FetchIpTextWithRetryAsync(directHttp, "http://icanhazip.com", expectVpn: false, baselineIpApi.Ip);
-                Console.WriteLine($"[{method} | Split Include] ip-api.com (included) -> {incIpApi.Ip} ({incIpApi.Isp})");
-                Console.WriteLine($"[{method} | Split Include] api.ipify.org (bypassed) -> {incIpify}");
-                Console.WriteLine($"[{method} | Split Include] icanhazip.com (bypassed) -> {incIcanhaz}");
-                Check(!string.IsNullOrWhiteSpace(incIpApi.Ip) && incIpApi.Ip != baselineIpApi.Ip,
-                      $"[{method} | Split Include] included domain ip-api.com routed through VPN ({incIpApi.Ip})");
-                Check(incIpify == baselineIpApi.Ip,
-                      $"[{method} | Split Include] non-included api.ipify.org bypassed VPN ({incIpify} == {baselineIpApi.Ip})");
-                Check(incIcanhaz == baselineIpApi.Ip,
-                      $"[{method} | Split Include] non-included icanhazip.com bypassed VPN ({incIcanhaz} == {baselineIpApi.Ip})");
-
-                settings.Settings.SplitTunnelEnabled = true;
-                settings.Settings.SplitTunnelMode = "exclude";
-                settings.Settings.SplitTunnelEntries.Clear();
-                settings.Settings.SplitTunnelEntries.Add(new SplitTunnelEntry { Kind = "app", Value = "curl.exe" });
+                liveProfile.DefaultOutbound = SplitOutbound.Proxy;
+                liveProfile.Bypass.Clear();
+                liveProfile.Tunnel.Clear();
+                liveProfile.Block.Clear();
+                SplitTunnelProfileStore.SetApplication(liveProfile, SplitTargetKind.Process, "curl.exe", SplitRouteAction.Bypass);
                 Check(await ApplyAndWaitAsync(), $"[{method} | App Exclude] TUN Running");
 
                 var appExCurlIp = await FetchIpViaCurlWithRetryAsync(expectVpn: false, baselineIpApi.Ip);
@@ -508,9 +508,11 @@ internal static partial class Program
                       $"[{method} | App Exclude] non-excluded TunEngineTest routed through VPN ({appExSelfIp.Ip})");
 
                 settings.Settings.SplitTunnelEnabled = true;
-                settings.Settings.SplitTunnelMode = "include";
-                settings.Settings.SplitTunnelEntries.Clear();
-                settings.Settings.SplitTunnelEntries.Add(new SplitTunnelEntry { Kind = "app", Value = "curl.exe" });
+                liveProfile.DefaultOutbound = SplitOutbound.Direct;
+                liveProfile.Bypass.Clear();
+                liveProfile.Tunnel.Clear();
+                liveProfile.Block.Clear();
+                SplitTunnelProfileStore.SetApplication(liveProfile, SplitTargetKind.Process, "curl.exe", SplitRouteAction.Tunnel);
                 Check(await ApplyAndWaitAsync(), $"[{method} | App Include] TUN Running");
 
                 var appIncCurlIp = await FetchIpViaCurlWithRetryAsync(expectVpn: true, baselineIpApi.Ip, warmFirst: method != "mihomo");
@@ -530,8 +532,11 @@ internal static partial class Program
                 }
 
                 settings.Settings.SplitTunnelEnabled = false;
-                settings.Settings.SplitTunnelMode = "exclude";
-                settings.Settings.SplitTunnelEntries.Clear();
+                liveProfile.DefaultOutbound = SplitOutbound.Proxy;
+                liveProfile.Bypass.Clear();
+                liveProfile.Tunnel.Clear();
+                liveProfile.Block.Clear();
+                SplitTunnelProfileStore.Touch();
                 Check(await ApplyAndWaitAsync(), $"[{method} | DNS Leak] TUN Running");
                 await VerifyNoDnsLeakAsync(method);
             }

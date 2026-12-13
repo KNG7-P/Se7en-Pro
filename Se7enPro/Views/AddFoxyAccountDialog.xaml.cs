@@ -81,7 +81,7 @@ public partial class AddFoxyAccountDialog : Window
         {
             PrimaryButton.Visibility = Visibility.Collapsed;
             DirectSignInButton.Visibility = IsAetherTransportActive() ? Visibility.Collapsed : Visibility.Visible;
-            var label = _transportSession?.DisplayLabel ?? "Direct";
+            var label = _transportSession?.DisplayLabel ?? Loc.T("splitBypass", "Direct");
             var hasTempProxy = !string.IsNullOrWhiteSpace(_transportSession?.SocksProxyEndpoint);
             MethodTransportText.Text = label;
             MethodTransportIcon.Kind = hasTempProxy ? PackIconKind.CheckCircleOutline : PackIconKind.ShieldCheckOutline;
@@ -92,11 +92,11 @@ public partial class AddFoxyAccountDialog : Window
         }
 
         PrimaryButton.Visibility = Visibility.Visible;
-        PrimaryButton.Content = _awaitingCode ? Loc.Of("Verify") : Loc.Of("Loc_foxySignIn");
+        PrimaryButton.Content = _awaitingCode ? Loc.Of("Verify") : Loc.T("foxySignIn", "Sign in");
         if (PrimaryButton.Content is not string s || string.IsNullOrEmpty(s) || s == "Loc_foxySignIn")
             PrimaryButton.Content = TryFindResource("Loc_foxySignIn") ?? "Sign in";
 
-        CredentialsTransportText.Text = _transportSession?.DisplayLabel ?? "Direct";
+        CredentialsTransportText.Text = _transportSession?.DisplayLabel ?? Loc.T("splitBypass", "Direct");
         BackToMethodButton.Visibility = _awaitingCode ? Visibility.Collapsed : Visibility.Visible;
         if (!_awaitingCode)
             EmailInput.Focus();
@@ -130,8 +130,8 @@ public partial class AddFoxyAccountDialog : Window
     private void UpdateProtocolPrimaryLabel()
     {
         PrimaryButton.Content = SelectedTransportKind == FoxyLoginTransportKind.None
-            ? "Continue"
-            : "Connect & Continue";
+            ? Loc.T("foxyContinue", "Continue")
+            : Loc.T("foxyConnectContinue", "Connect & Continue");
     }
 
     private void OnTransportSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -146,12 +146,12 @@ public partial class AddFoxyAccountDialog : Window
 
         TransportHintText.Text = SelectedTransportKind switch
         {
-            FoxyLoginTransportKind.None => "Uses direct connection or active VPN.",
-            FoxyLoginTransportKind.Lantern => "Temporary Lantern proxy for sign-in.",
-            FoxyLoginTransportKind.Veep => "Temporary Veep proxy for sign-in.",
+            FoxyLoginTransportKind.None => Loc.T("foxyTempNoneHint", "Uses direct connection or active VPN."),
+            FoxyLoginTransportKind.Lantern => Loc.T("foxyTempLanternHint", "Temporary Lantern proxy for sign-in."),
+            FoxyLoginTransportKind.Veep => Loc.T("foxyTempVeepHint", "Temporary Veep proxy for sign-in."),
             FoxyLoginTransportKind.V2Ray => DescribeV2RayHint(),
-            FoxyLoginTransportKind.WireGuard => "Temporary WireGuard proxy for sign-in.",
-            FoxyLoginTransportKind.Masque => "Temporary MASQUE proxy for sign-in.",
+            FoxyLoginTransportKind.WireGuard => Loc.T("foxyTempWireGuardHint", "Temporary WireGuard proxy for sign-in."),
+            FoxyLoginTransportKind.Masque => Loc.T("foxyTempMasqueHint", "Temporary MASQUE proxy for sign-in."),
             _ => "",
         };
     }
@@ -160,8 +160,8 @@ public partial class AddFoxyAccountDialog : Window
     {
         var node = _accountService.DescribeConfiguredV2RayNode();
         return string.IsNullOrEmpty(node)
-            ? "Select a V2Ray config in Settings first."
-            : "Uses your selected V2Ray config.";
+            ? Loc.T("foxyV2RayNoConfigHint", "Select a V2Ray config in Settings first.")
+            : Loc.T("foxyV2RayReadyHint", "Uses your selected V2Ray config.");
     }
 
     private void OnChangeTransportClicked(object sender, RoutedEventArgs e)
@@ -198,7 +198,7 @@ public partial class AddFoxyAccountDialog : Window
             _transportSession = new FoxyLoginTransportSession(
                 FoxyLoginTransportKind.None,
                 socksProxyEndpoint: null,
-                displayLabel: "Direct");
+                displayLabel: Loc.T("splitBypass", "Direct"));
             ApplyStep(WizardStep.MethodChoice);
             return;
         }
@@ -265,9 +265,9 @@ public partial class AddFoxyAccountDialog : Window
         TransportStatusCard.BorderBrush = new SolidColorBrush(Color.FromArgb(0x45, 0x0E, 0xA5, 0xE9));
         TransportConnectingRing.Visibility = Visibility.Visible;
         TransportConnectedBadge.Visibility = Visibility.Collapsed;
-        TransportStatusTitle.Text = $"Connecting to {FormatKindName(kind)}...";
+        TransportStatusTitle.Text = string.Format(Loc.T("foxyConnectingTo", "Connecting to {0}..."), FormatKindName(kind));
         TransportStatusTitle.Foreground = (Brush)FindResource("TextPrimaryBrush");
-        TransportStatusDetail.Text = "Connecting...";
+        TransportStatusDetail.Text = Loc.T("Connecting", "Connecting...");
         TransportStatusCard.Visibility = Visibility.Visible;
     }
 
@@ -277,9 +277,9 @@ public partial class AddFoxyAccountDialog : Window
         TransportStatusCard.BorderBrush = new SolidColorBrush(Color.FromArgb(0x55, 0x10, 0xB9, 0x81));
         TransportConnectingRing.Visibility = Visibility.Collapsed;
         TransportConnectedBadge.Visibility = Visibility.Visible;
-        TransportStatusTitle.Text = $"Connected — {session.DisplayLabel}";
+        TransportStatusTitle.Text = string.Format(Loc.T("foxyConnectedTo", "Connected — {0}"), session.DisplayLabel);
         TransportStatusTitle.Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
-        TransportStatusDetail.Text = "Ready";
+        TransportStatusDetail.Text = Loc.T("foxyReady", "Ready");
     }
 
     private static string FormatKindName(FoxyLoginTransportKind kind) => kind switch
@@ -289,7 +289,7 @@ public partial class AddFoxyAccountDialog : Window
         FoxyLoginTransportKind.V2Ray => "V2Ray",
         FoxyLoginTransportKind.WireGuard => "Aether WireGuard",
         FoxyLoginTransportKind.Masque => "Aether MASQUE",
-        _ => "Direct",
+        _ => Loc.T("splitBypass", "Direct"),
     };
 
     private void CancelTransportAttempt()

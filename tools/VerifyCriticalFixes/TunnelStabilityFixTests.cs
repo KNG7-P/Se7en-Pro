@@ -70,8 +70,8 @@ internal static class TunnelStabilityFixTests
 
         Program.Check(yamlNoUdp.Contains("stack: gvisor", StringComparison.Ordinal),
             "Mihomo config uses stack: gvisor");
-        Program.Check(yamlNoUdp.Contains("auto-detect-interface: true", StringComparison.Ordinal),
-            "Mihomo config sets auto-detect-interface: true");
+        Program.Check(yamlNoUdp.Contains("auto-detect-interface: false", StringComparison.Ordinal),
+            "Mihomo config sets auto-detect-interface: false");
 
         var udpDnsRejectIdx = yamlNoUdp.IndexOf("AND,((NETWORK,udp),(DST-PORT,53)),REJECT", StringComparison.Ordinal);
         var dnsProxyIdx = yamlNoUdp.IndexOf("DST-PORT,53,Se7enProxy", StringComparison.Ordinal);
@@ -242,7 +242,7 @@ internal static class TunnelStabilityFixTests
 
         var splitHashBody = System.Text.RegularExpressions.Regex.Match(
             helpers,
-            @"private string ComputeSplitHash\(int socksPort\).*?\n    \}",
+            @"private string ComputeSplitHash\(int socksPort[^)]*\).*?\n    \}",
             System.Text.RegularExpressions.RegexOptions.Singleline).Value;
         Program.Check(!string.IsNullOrEmpty(splitHashBody)
                    && !splitHashBody.Contains("ServerEndpointAddress", StringComparison.Ordinal),
@@ -354,10 +354,11 @@ internal static class TunnelStabilityFixTests
 
         Program.Check(foxyStream.Contains("WindowUpdateBatchBytes", StringComparison.Ordinal)
                    && foxySession.Contains("SendWindowUpdatePairAsync", StringComparison.Ordinal)
-                   && foxySession.Contains("new(0, 1)", StringComparison.Ordinal)
+                   && foxySession.Contains("_windowSignal", StringComparison.Ordinal)
+                   && !foxySession.Contains("fallbackSlice", StringComparison.Ordinal)
                    && foxySession.Contains("CloseOldestStreams", StringComparison.Ordinal)
                    && foxySession.Contains("SocketOptionName.TcpKeepAliveTime", StringComparison.Ordinal),
-            "Foxy H2 stream/session batches WINDOW_UPDATEs, bounds send-window semaphore, enables TCP keepalive, and supports staggered drain");
+            "Foxy H2 stream/session batches WINDOW_UPDATEs, broadcasts send-window updates without fabricating credits, enables TCP keepalive, and supports staggered drain");
 
         Program.Check(foxyEngine.Contains("PreferDualSessionPool", StringComparison.Ordinal)
                    && foxyEngine.Contains("SelectUsableSession", StringComparison.Ordinal)

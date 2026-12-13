@@ -32,8 +32,6 @@ public sealed class TorEngine : LocalSocksEngineBase
 
     protected override string WorkSubdirectory => "tor";
 
-    
-    
     protected override TimeSpan ReadyTimeout => TimeSpan.FromSeconds(150);
 
     protected override PreparedLaunch Prepare(string workDir, int socksPort, int httpPort)
@@ -43,7 +41,6 @@ public sealed class TorEngine : LocalSocksEngineBase
         var torSource = Path.Combine(resTor, torBin);
         if (!File.Exists(torSource)) torSource = Path.Combine(resTor, "tor.exe");
 
-        
         var exePath = StageExecutable(
             torSource,
             Path.Combine(workDir, EngineProcessNames.Tor));
@@ -78,9 +75,6 @@ public sealed class TorEngine : LocalSocksEngineBase
         File.WriteAllText(torrcPath,
             BuildTorrc(socksPort, httpPort, torData, geoip, geoip6, lyrebird, conjure));
 
-        
-        
-        
         var exit = NormalizeExitCountry(_settings.Settings.TorExitCountry);
         ConnectedServerRegion = exit.Length == 2 ? exit.ToUpperInvariant() : "";
         CurrentRouteIp = "";
@@ -116,7 +110,6 @@ public sealed class TorEngine : LocalSocksEngineBase
 
         var text = line.Substring(i + "Bootstrapped ".Length).Trim();
 
-        
         var colon = text.IndexOf(':');
         if (colon > 0) text = text.Substring(0, colon).Trim();
         if (text.Length == 0) return;
@@ -132,9 +125,6 @@ public sealed class TorEngine : LocalSocksEngineBase
         }
     }
 
-    
-    
-    
     private static readonly object OverrideLock = new();
     private static string? _socks5ProxyOverride;
 
@@ -159,11 +149,6 @@ public sealed class TorEngine : LocalSocksEngineBase
             sb.AppendLine($"Socks5Proxy {Socks5ProxyOverride}");
         }
 
-        
-        
-        
-        
-        
         sb.AppendLine($"HTTPTunnelPort 127.0.0.1:{httpPort}");
         sb.AppendLine($"DataDirectory {P(torData)}");
         sb.AppendLine($"GeoIPFile {P(geoip)}");
@@ -186,8 +171,6 @@ public sealed class TorEngine : LocalSocksEngineBase
                     + "left off so Tor can fall back to another country.");
             }
             
-            
-            
             sb.AppendLine("MaxCircuitDirtiness 60");
         }
 
@@ -197,9 +180,6 @@ public sealed class TorEngine : LocalSocksEngineBase
             if (bridges.Count > 0)
             {
                 sb.AppendLine("UseBridges 1");
-                
-                
-                
                 
                 sb.AppendLine(
                     $"ClientTransportPlugin obfs4,meek_lite,webtunnel,snowflake exec {P(lyrebird)}");
@@ -215,8 +195,6 @@ public sealed class TorEngine : LocalSocksEngineBase
         }
         else if (ParseBridges(s.TorBridges).Count > 0)
         {
-            
-            
             
             Log("Bridge lines are ignored while Tor runs through the outer hop:"
               + " the chain's own transport is what hides the connection.");
@@ -250,11 +228,6 @@ public sealed class TorEngine : LocalSocksEngineBase
                 t = t.Substring("Bridge ".Length).Trim();
             if (t.Length == 0) continue;
 
-            
-            
-            
-            
-            
             if (IsValidBridgeLine(t))
             {
                 result.Add(t);

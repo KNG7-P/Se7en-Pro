@@ -37,9 +37,6 @@ internal static class ProtectedSecret
         catch (Exception ex)
         {
             
-            
-            
-            
             Report($"DPAPI is unavailable ({ex.Message}); refusing to store the secret in plaintext.");
             return "";
         }
@@ -66,8 +63,6 @@ internal static class ProtectedSecret
         }
         catch (Exception ex)
         {
-            
-            
             
             Report($"A stored secret could not be unprotected and was dropped: {ex.Message}");
             return "";

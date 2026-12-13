@@ -23,10 +23,12 @@ public partial class MainWindow : Window
     private readonly ITrayIconService _tray;
     private readonly ITunnelCoreManager _tunnel;
     private readonly Dictionary<object, FrameworkElement> _pageViews = new();
+    private readonly DispatcherTimer _windowSaveTimer;
     private bool _forceExit;
     private bool _closeInFlight;
     private bool _askDialogInFlight;
     private bool _windowShapeQueued;
+    private bool _restoringWindowState;
 
     public MainWindow()
     {
@@ -41,19 +43,25 @@ public partial class MainWindow : Window
         var settingsVm = App.Services.GetRequiredService<SettingsViewModel>();
         ConfigModals.DataContext = settingsVm;
 
-        SizeChanged += OnMainWindowSizeChanged;
-
         _settings = App.Services.GetRequiredService<ISettingsService>();
         _tray = App.Services.GetRequiredService<ITrayIconService>();
         _tunnel = App.Services.GetRequiredService<ITunnelCoreManager>();
 
+        _windowSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        _windowSaveTimer.Tick += (_, _) =>
+        {
+            _windowSaveTimer.Stop();
+            PersistWindowPlacement();
+        };
+
+        RestoreWindowPlacement();
+
+        LocationChanged += (_, _) => ScheduleWindowStateSave();
+        SizeChanged += OnMainWindowSizeChanged;
+
         _tunnel.StateChanged += OnTunnelStateChanged;
         Closing += OnMainWindowClosing;
 
-        
-        
-        
-        
         _tray.RequestShow -= OnTrayRequestShow;
         _tray.RequestShow += OnTrayRequestShow;
         _tray.RequestExit -= OnTrayRequestExit;
@@ -61,10 +69,15 @@ public partial class MainWindow : Window
         _tray.RequestToggleConnection -= OnTrayRequestToggleConnection;
         _tray.RequestToggleConnection += OnTrayRequestToggleConnection;
 
-        SizeChanged += (_, _) => QueueWindowShape();
+        SizeChanged += (_, _) =>
+        {
+            QueueWindowShape();
+            ScheduleWindowStateSave();
+        };
         StateChanged += (_, _) =>
         {
             QueueWindowShape();
+            ScheduleWindowStateSave();
             if (WindowState == WindowState.Minimized)
             {
                 ScheduleIdleTrim();
@@ -80,16 +93,15 @@ public partial class MainWindow : Window
             else CancelIdleTrim();
         };
 
-        
-        
-        
-        
-        
-        
-        
         Loaded += (_, _) =>
         {
             EnsureVisibleOnSomeScreen();
+            if (_settings.Settings.WindowMaximized && WindowState == WindowState.Normal)
+            {
+                _restoringWindowState = true;
+                try { WindowState = WindowState.Maximized; }
+                finally { _restoringWindowState = false; }
+            }
             QueueWindowShape();
 
             if (!_firstPageAttached && vm.CurrentPage is not null)
@@ -102,18 +114,91 @@ public partial class MainWindow : Window
             {
                 _tray.Initialize();
                 _tray.UpdateConnectionState(_tunnel.State);
-
-                try
-                {
-                    var settingsVm = App.Services.GetService<SettingsViewModel>();
-                    if (settingsVm is not null)
-                    {
-                        _ = GetOrCreatePage(settingsVm);
-                    }
-                }
-                catch { }
             }));
         };
+    }
+
+    private void RestoreWindowPlacement()
+    {
+        _restoringWindowState = true;
+        try
+        {
+            var s = _settings.Settings;
+            if (s.WindowWidth is { } w && double.IsFinite(w) && w >= MinWidth && w <= MaxWidth)
+            {
+                Width = w;
+            }
+            if (s.WindowHeight is { } h && double.IsFinite(h) && h >= MinHeight && h <= MaxHeight)
+            {
+                Height = h;
+            }
+            if (s.WindowLeft is { } left && s.WindowTop is { } top
+                && double.IsFinite(left) && double.IsFinite(top))
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = left;
+                Top = top;
+            }
+            if (s.SidebarCompact.HasValue)
+            {
+                _manualSidebarOverride = true;
+                ApplySidebarCompactState(s.SidebarCompact.Value);
+            }
+        }
+        finally
+        {
+            _restoringWindowState = false;
+        }
+    }
+
+    private void ScheduleWindowStateSave()
+    {
+        if (_restoringWindowState || !IsLoaded) return;
+        _windowSaveTimer.Stop();
+        _windowSaveTimer.Start();
+    }
+
+    private void PersistWindowPlacement()
+    {
+        _windowSaveTimer.Stop();
+        var s = _settings.Settings;
+        var changed = false;
+
+        if (WindowState != WindowState.Minimized)
+        {
+            var isMax = WindowState == WindowState.Maximized;
+            if (s.WindowMaximized != isMax)
+            {
+                s.WindowMaximized = isMax;
+                changed = true;
+            }
+        }
+
+        var bounds = WindowState == WindowState.Normal
+            ? new Rect(Left, Top, ActualWidth > 0 ? ActualWidth : Width, ActualHeight > 0 ? ActualHeight : Height)
+            : RestoreBounds;
+
+        if (bounds != Rect.Empty
+            && double.IsFinite(bounds.Left) && double.IsFinite(bounds.Top)
+            && double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height)
+            && bounds.Width >= MinWidth && bounds.Height >= MinHeight)
+        {
+            if (s.WindowLeft != bounds.Left) { s.WindowLeft = bounds.Left; changed = true; }
+            if (s.WindowTop != bounds.Top) { s.WindowTop = bounds.Top; changed = true; }
+            if (s.WindowWidth != bounds.Width) { s.WindowWidth = bounds.Width; changed = true; }
+            if (s.WindowHeight != bounds.Height) { s.WindowHeight = bounds.Height; changed = true; }
+        }
+
+        if (_manualSidebarOverride && s.SidebarCompact != IsSidebarCompact)
+        {
+            s.SidebarCompact = IsSidebarCompact;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            _settings.SaveQuietly();
+        }
     }
 
     private void EnsureVisibleOnSomeScreen()
@@ -159,13 +244,6 @@ public partial class MainWindow : Window
         Left = workLeft + Math.Max(0, (workWidth - curWidth) / 2);
         Top = workTop + Math.Max(0, (workHeight - curHeight) / 2);
     }
-
-    
-    
-    
-    
-    
-    
 
     private bool _firstPageAttached;
 
@@ -289,7 +367,6 @@ public partial class MainWindow : Window
     private async void OnTrayRequestToggleConnection(object? sender, EventArgs e)
     {
         
-        
         if (Interlocked.Exchange(ref _trayToggleInFlight, 1) == 1) return;
         try
         {
@@ -297,8 +374,6 @@ public partial class MainWindow : Window
             {
                 case ConnectionState.Disconnected:
                 case ConnectionState.Error:
-                    
-                    
                     
                     await Task.Run(() => _tunnel.StartAsync());
                     break;
@@ -375,15 +450,11 @@ public partial class MainWindow : Window
     private void OnTrayRequestShow(object? sender, EventArgs e)
     {
         
-        
-        
         Dispatcher.BeginInvoke(new Action(() => _tray.ShowWindow()));
     }
 
     private void OnTrayRequestExit(object? sender, EventArgs e)
     {
-        
-        
         
         Dispatcher.BeginInvoke(new Action(ExitApplication));
     }
@@ -404,6 +475,7 @@ public partial class MainWindow : Window
 
     private void OnMainWindowClosing(object? sender, CancelEventArgs e)
     {
+        PersistWindowPlacement();
         if (_forceExit) return;
 
         var action = (_settings.Settings.OnCloseAction ?? "ask").ToLowerInvariant();
@@ -479,11 +551,12 @@ public partial class MainWindow : Window
     {
         _manualSidebarOverride = true;
         ApplySidebarCompactState(!IsSidebarCompact);
+        PersistWindowPlacement();
     }
 
     private void OnMainWindowSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (_manualSidebarOverride) return;
+        if (_restoringWindowState || _manualSidebarOverride) return;
         ApplySidebarCompactState(e.NewSize.Width < 860);
     }
 
@@ -501,6 +574,7 @@ public partial class MainWindow : Window
 
     public void ExitApplication()
     {
+        PersistWindowPlacement();
         _forceExit = true;
         Application.Current?.Shutdown();
     }
@@ -571,13 +645,8 @@ public partial class MainWindow : Window
         {
             GC.Collect(2, GCCollectionMode.Aggressive, blocking: false, compacting: true);
             
-            
-            
-            
-            
             if (Environment.OSVersion.Platform == PlatformID.Win32NT)
             {
-                
                 
                 using var self = Process.GetCurrentProcess();
                 NativeMethods.SetProcessWorkingSetSize(self.Handle, (IntPtr)(-1), (IntPtr)(-1));

@@ -47,8 +47,6 @@ public sealed partial class MainViewModel : ObservableObject
         _settings = settings;
         _themeService = themeService;
 
-        
-        
         Loc.Changed += () =>
         {
             OnPropertyChanged(nameof(PageHeaderTitle));
@@ -57,10 +55,6 @@ public sealed partial class MainViewModel : ObservableObject
 
         _settings.SettingsChanged += (_, _) =>
         {
-            
-            
-            
-            
             
             Ui.Post(() => OnPropertyChanged(nameof(IsDarkTheme)));
         };

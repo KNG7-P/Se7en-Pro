@@ -56,12 +56,11 @@ public sealed class IdentityPool
 
         var root = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Se7en");
+            BuildIdentity.AppFolderName);
         _path = Path.Combine(root, "identities", "pool.json");
     }
 
     internal string StorePath => _path;
-
 
     public sealed class Slot
     {
@@ -90,7 +89,6 @@ public sealed class IdentityPool
         public Dictionary<string, List<string>> ActiveByWorkDir { get; set; } = new();
     }
 
-
     internal static bool IsUsable(Slot slot, long nowUtc)
     {
         if (slot.Retired) return false;
@@ -114,7 +112,6 @@ public sealed class IdentityPool
 
     public bool NeedsRefill(IdentityKind kind, int target, long? nowUtc = null) =>
         target > 0 && Count(kind, nowUtc) < target;
-
 
     public bool TryCheckout(IdentityKind kind, string workDir, out Slot? slot, long? nowUtc = null)
     {
@@ -227,7 +224,6 @@ public sealed class IdentityPool
         }
     }
 
-
     public bool Add(PooledIdentity material, long? nowUtc = null, int keepPerKind = 0)
     {
         if (string.IsNullOrEmpty(material.DeviceId)) return false;
@@ -329,7 +325,6 @@ public sealed class IdentityPool
         catch { return Array.Empty<Slot>(); }
         finally { _gate.Release(); }
     }
-
 
     private Store LoadUnsafe()
     {

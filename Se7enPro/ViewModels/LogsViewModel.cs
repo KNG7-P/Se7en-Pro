@@ -61,8 +61,10 @@ public sealed partial class LogsViewModel : PageViewModelBase
     private readonly ConcurrentQueue<string> _pending = new();
     private readonly UiTimer _flushTimer;
     private readonly List<LogLine> _allLines = new();
+    private readonly EventHandler<PageViewModelBase?> _navigatedHandler;
     private bool _isViewActive;
     private bool _needsRefreshOnActivate;
+    private int _flushTimerRunning;
 
     public override string Title => "Logs";
     public override string Route => "logs";
@@ -120,7 +122,7 @@ public sealed partial class LogsViewModel : PageViewModelBase
         _navigation = navigation;
         _settings.SettingsChanged += OnSettingsChanged;
 
-        _navigation.Navigated += (_, page) =>
+        _navigatedHandler = (_, page) =>
         {
             var wasActive = _isViewActive;
             _isViewActive = page is LogsViewModel || page?.Route == "logs";
@@ -130,6 +132,7 @@ public sealed partial class LogsViewModel : PageViewModelBase
                 ReapplyFilter();
             }
         };
+        _navigation.Navigated += _navigatedHandler;
         _isViewActive = navigation.Current is LogsViewModel || navigation.Current?.Route == "logs";
 
         _selectedEngineFilterItem = EngineFilterOptions[0];
@@ -219,14 +222,15 @@ public sealed partial class LogsViewModel : PageViewModelBase
     {
         _pending.Enqueue($"{DateTime.Now:HH:mm:ss} {line}");
 
-        if (_flushTimer.IsRunning) return;
+        if (Volatile.Read(ref _flushTimerRunning) != 0) return;
         if (Interlocked.CompareExchange(ref _flushTimerStartQueued, 1, 0) != 0) return;
 
         Ui.Post(() =>
         {
             Interlocked.Exchange(ref _flushTimerStartQueued, 0);
-            if (!_flushTimer.IsRunning && !_pending.IsEmpty)
+            if (Volatile.Read(ref _flushTimerRunning) == 0 && !_pending.IsEmpty)
             {
+                Volatile.Write(ref _flushTimerRunning, 1);
                 _flushTimer.Start();
             }
         });
@@ -248,8 +252,11 @@ public sealed partial class LogsViewModel : PageViewModelBase
     {
         if (_pending.IsEmpty)
         {
+            Volatile.Write(ref _flushTimerRunning, 0);
             _flushTimer.Stop();
             if (_pending.IsEmpty) return;
+            Volatile.Write(ref _flushTimerRunning, 1);
+            _flushTimer.Start();
         }
 
         var batch = new List<LogLine>(capacity: 128);
@@ -267,7 +274,6 @@ public sealed partial class LogsViewModel : PageViewModelBase
             _allLines.RemoveRange(0, _allLines.Count - MaxDisplayedLines);
         }
 
-        
         if (!_isViewActive)
         {
             _needsRefreshOnActivate = true;
@@ -332,6 +338,19 @@ public sealed partial class LogsViewModel : PageViewModelBase
         var message = LogTags.Has(text) ? text[(text.IndexOf(']') + 1)..].TrimStart() : text;
 
         return new LogLine(time, channel, Classify(message), message);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (!disposing) return;
+        _settings.SettingsChanged -= OnSettingsChanged;
+        _navigation.Navigated -= _navigatedHandler;
+        _tunnel.LogLineAppended -= OnLogLineAppended;
+        _tunnel.LogCleared -= OnLogCleared;
+        try { _flushTimer.Stop(); } catch { }
+        Volatile.Write(ref _flushTimerRunning, 0);
+        try { _filterDebounce?.Stop(); } catch { }
     }
 
     private static LogSeverity Classify(string message)

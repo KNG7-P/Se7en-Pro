@@ -29,6 +29,7 @@ internal static class FoxyIranBypassTests
         await TestConnectProxyAllowlistAndTunnelAsync();
         await TestConnectProxyUpstreamForwardingAsync();
         TestFxaCoreProxyRouting();
+        TestAntiCensorshipHelpersAndServerList();
     }
 
     private static byte[] BuildTestClientHello(string sniHost)
@@ -349,6 +350,51 @@ internal static class FoxyIranBypassTests
         directBridge.EnsureStarted();
         Program.Check(FoxyConnectProxy.IsOwnProxyUri(new Uri(directBridge.ProxyUriString)),
             "FoxyConnectProxy.IsOwnProxyUri identifies active bridge loopback port to avoid self-loop");
+    }
+
+    private static void TestAntiCensorshipHelpersAndServerList()
+    {
+        var single = FoxyNetwork.ParseCustomEdgeAddress("146.75.77.91");
+        Program.Check(single is not null && single.Equals(IPAddress.Parse("146.75.77.91")),
+            "ParseCustomEdgeAddress parses single IPv4 edge address");
+
+        var cidr = FoxyNetwork.ParseCustomEdgeAddress("151.101.0.0/24");
+        var cidrBytes = cidr?.GetAddressBytes();
+        Program.Check(cidrBytes is { Length: 4 } &&
+                      cidrBytes[0] == 151 && cidrBytes[1] == 101 && cidrBytes[2] == 0 &&
+                      cidrBytes[3] is >= 1 and <= 254,
+            "ParseCustomEdgeAddress picks a valid random host inside IPv4 /24 CIDR");
+
+        Program.Check(FoxyNetwork.ParseCustomEdgeAddress("") is null &&
+                      FoxyNetwork.ParseCustomEdgeAddress("not-an-ip/99") is null,
+            "ParseCustomEdgeAddress returns null for empty or invalid input");
+
+        var v4 = IPAddress.Parse("146.75.77.91");
+        var v6 = IPAddress.Parse("2a04:4e42:400::91");
+        var onlyV4 = FoxyNetwork.FilterAndOrderByIpVersion(new[] { v6, v4 }, "ipv4");
+        var onlyV6 = FoxyNetwork.FilterAndOrderByIpVersion(new[] { v4, v6 }, "ipv6");
+        var v6First = FoxyNetwork.FilterAndOrderByIpVersion(new[] { v4, v6 }, "ipv6_first");
+        var autoOrder = FoxyNetwork.FilterAndOrderByIpVersion(new[] { v4, v6 }, "auto");
+        Program.Check(onlyV4.Length == 1 && onlyV4[0].Equals(v4) &&
+                      onlyV6.Length == 1 && onlyV6[0].Equals(v6) &&
+                      v6First.Length == 2 && v6First[0].Equals(v6) && v6First[1].Equals(v4) &&
+                      autoOrder.Length == 2 && autoOrder[0].Equals(v4),
+            "FilterAndOrderByIpVersion handles ipv4, ipv6, ipv6_first, and auto modes");
+
+        var countries = GuardianClient.GetBuiltInFallbackCountries();
+        var italy = countries.FirstOrDefault(c => string.Equals(c.Code, "IT", StringComparison.OrdinalIgnoreCase));
+        var italyHost = italy?.Cities.SelectMany(c => c.Servers).FirstOrDefault()?.Hostname;
+        Program.Check(countries.Count == 34 &&
+                      string.Equals(italyHost, "lime121.m1.fastly-masque.net", StringComparison.OrdinalIgnoreCase),
+            "GuardianClient built-in server list has all 34 locations with updated IT (lime121)");
+
+        var slashBypassUri = new Uri("https://vpn.mozilla.org//api/v1/fpn/token");
+        Program.Check(slashBypassUri.PathAndQuery == "//api/v1/fpn/token",
+            "Guardian HTTP 451 doubled-slash bypass URI preserves //api/v1/fpn/token");
+
+        var defaults = new UserSettings();
+        Program.Check(defaults.FirefoxMtu == 1280 && defaults.FirefoxAutoScanMtu,
+            "UserSettings defaults FirefoxMtu=1280 and FirefoxAutoScanMtu=true");
     }
 
     private sealed class RecordingWriteStream : Stream

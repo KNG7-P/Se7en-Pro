@@ -237,6 +237,7 @@ internal sealed partial class SocksDnsForwarder
                 var finished = await Task.WhenAny(connectTask, Task.Delay(_connectTimeout, ct));
                 if (finished != connectTask)
                 {
+                    _ = connectTask.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
                     socket.Dispose();
                     return null;
                 }

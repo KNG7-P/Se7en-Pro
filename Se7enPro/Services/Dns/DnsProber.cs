@@ -134,7 +134,6 @@ public sealed class DnsProber : IDnsProber
 
         await using var stream = tcp.GetStream();
 
-        
         using var ssl = new SslStream(stream, leaveInnerStreamOpen: false);
         using var handshakeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         handshakeCts.CancelAfter(ReadTimeoutMs);

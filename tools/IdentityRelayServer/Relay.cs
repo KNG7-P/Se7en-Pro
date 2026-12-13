@@ -30,7 +30,8 @@ internal sealed class RateLimiter
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-        if (now - _lastSweep > _windowSeconds && System.Threading.Interlocked.CompareExchange(ref _lastSweep, now, _lastSweep) == _lastSweep)
+        var prevSweep = System.Threading.Interlocked.Read(ref _lastSweep);
+        if (now - prevSweep > _windowSeconds && System.Threading.Interlocked.CompareExchange(ref _lastSweep, now, prevSweep) == prevSweep)
         {
             foreach (var kvp in _clients)
             {
@@ -85,7 +86,10 @@ internal static class Relay
         CancellationToken ct)
     {
         using var req = new HttpRequestMessage(method, $"{CloudflareBase}/{ApiVersion}/{path}");
-        req.Content = new StringContent(body, Encoding.UTF8, "application/json");
+        if (!string.IsNullOrEmpty(body) && method != HttpMethod.Get && method != HttpMethod.Head)
+        {
+            req.Content = new StringContent(body, Encoding.UTF8, "application/json");
+        }
         req.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
         req.Headers.TryAddWithoutValidation("CF-Client-Version", ClientVersion);
 

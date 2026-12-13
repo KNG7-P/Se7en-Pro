@@ -244,8 +244,6 @@ internal static class LogPalette
 
     private static Ink Pair(string darkHex, string lightHex) => new(Freeze(darkHex), Freeze(lightHex));
 
-    
-    
     private static readonly Dictionary<string, Ink> Channels = new(StringComparer.Ordinal)
     {
         [LogTags.Psiphon] = Pair("#67E8F9", "#0E7490"),
@@ -300,7 +298,6 @@ internal static class LogPalette
 
     private static SolidColorBrush Pick(Ink ink, bool dark) => dark ? ink.Dark : ink.Light;
 
-    
     private static readonly Dictionary<string, SolidColorBrush> TintCache = new(StringComparer.Ordinal);
 
     private static SolidColorBrush Freeze(string hex) =>

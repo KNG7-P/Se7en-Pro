@@ -84,8 +84,6 @@ public sealed class WpfUiAdapter : IUiAdapter
     public void RequestCloseMainWindow()
     {
         
-        
-        
         (MainWindow as Views.MainWindow)?.RequestClose();
     }
 
@@ -140,7 +138,6 @@ public sealed class WpfUiAdapter : IUiAdapter
         get
         {
             var owner = Application.Current?.MainWindow;
-            
             
             return owner is { IsLoaded: true, IsVisible: true } ? owner : null;
         }

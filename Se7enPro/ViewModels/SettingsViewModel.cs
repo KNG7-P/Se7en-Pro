@@ -165,7 +165,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
         var s = _settingsService.Settings;
         _selectedTheme = s.Theme;
-        _selectedLanguage = s.Language switch { "ru" => "ru", "zh" => "zh", _ => "en" };
+        _selectedLanguage = s.Language switch { "fa" => "fa", "ru" => "ru", "zh" => "zh", _ => "en" };
         _appInstalledVersion = _appUpdate.InstalledVersion;
         _appLatestVersion = _appInstalledVersion;
         _selectedRegion = string.IsNullOrEmpty(s.EgressRegion) ? "auto" : s.EgressRegion;
@@ -233,9 +233,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             _ => "auto",
         };
         
-        
-        
-        
         if (_selectedProtocolMode == "direct" && string.IsNullOrWhiteSpace(_proxyHost))
             _upstreamProxyEnabled = false;
         _conduitMode = s.ConduitMode ?? "auto";
@@ -290,6 +287,10 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         _aetherTlsSigalgs = s.AetherTlsSigalgs ?? "";
         _aetherTlsAlps = s.AetherTlsAlps ?? "";
         _aetherMasqueSni = s.AetherMasqueSni ?? "";
+        _selectedAetherMasqueSniPreset = FindMatchingMasqueSniPresetKey(_aetherMasqueSni);
+        _aetherHandshakeVia = s.AetherHandshakeVia ?? "";
+        _selectedAetherHandshakeViaPreset = FindMatchingHandshakeViaPresetKey(_aetherHandshakeVia);
+        _aetherGoolNat64 = NormalizeGoolNat64(s.AetherGoolNat64);
         _aetherUpstreamProxy = s.AetherUpstreamProxy ?? "";
         _aetherDisableGrease = s.AetherDisableGrease;
         _aetherEchDomain = s.AetherEchDomain;
@@ -308,6 +309,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         _selectedChainedVeepOuterTransport = NormalizeChainedOuter(s.ChainedVeepOuterTransport);
         _selectedChainedSubMode = ConnectionMethodExtensions.ParseConnectionMethod(s.ConnectionMethod) switch
         {
+            ConnectionMethod.V2Ray => "v2ray",
             ConnectionMethod.PsiphonOverV2Ray => "psiphon_v2ray",
             ConnectionMethod.TorOverWarp => "tor_warp",
             ConnectionMethod.TorOverV2Ray => "tor_v2ray",
@@ -349,7 +351,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         _tunnel.StateChanged += OnTunnelStateChanged;
         _tunnel.RouteChanged += OnTunnelRouteChanged;
         _shardEngine.PoolUpdated += OnShardPoolUpdated;
-        
         
         Loc.Changed += () =>
         {
@@ -525,11 +526,10 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         new() { Key = "system", English = "System Default" },
     };
 
-    
-    
     public ObservableCollection<SettingOptionItem> LanguageOptions { get; } = new()
     {
         new() { Key = "en", English = "English", Localizable = false },
+        new() { Key = "fa", English = "فارسی", Localizable = false },
         new() { Key = "ru", English = "Русский", Localizable = false },
         new() { Key = "zh", English = "简体中文", Localizable = false },
     };
@@ -539,18 +539,14 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         _settingsService.Settings.Language = value;
         _settingsService.Save();
 
-        
-        
         Loc.Apply(value);
     }
 
-    
     [ObservableProperty] private bool _isClearingCache;
     [ObservableProperty] private bool _isResetSettingsDialogOpen;
     [ObservableProperty] private bool _isMaintenanceToastOpen;
     [ObservableProperty] private string _maintenanceToastMessage = "";
 
-    
     [ObservableProperty] private string _appInstalledVersion = "1.0.7";
     [ObservableProperty] private string _appLatestVersion = "1.0.7";
     [ObservableProperty] private bool _hasAppUpdate;
@@ -1071,6 +1067,8 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             _settingsService.Settings.AetherTlsSigalgs = def.AetherTlsSigalgs;
             _settingsService.Settings.AetherTlsAlps = def.AetherTlsAlps;
             _settingsService.Settings.AetherMasqueSni = def.AetherMasqueSni;
+            _settingsService.Settings.AetherHandshakeVia = def.AetherHandshakeVia;
+            _settingsService.Settings.AetherGoolNat64 = def.AetherGoolNat64;
             _settingsService.Settings.AetherUpstreamProxy = def.AetherUpstreamProxy;
             _settingsService.Settings.AetherDisableGrease = def.AetherDisableGrease;
             _settingsService.Settings.AetherEchDomain = def.AetherEchDomain;
@@ -1190,6 +1188,8 @@ public sealed partial class SettingsViewModel : PageViewModelBase
                 AetherTlsSigalgs = def.AetherTlsSigalgs ?? "";
                 AetherTlsAlps = def.AetherTlsAlps ?? "";
                 AetherMasqueSni = def.AetherMasqueSni ?? "";
+                AetherHandshakeVia = def.AetherHandshakeVia ?? "";
+                AetherGoolNat64 = NormalizeGoolNat64(def.AetherGoolNat64);
                 AetherUpstreamProxy = def.AetherUpstreamProxy ?? "";
                 AetherDisableGrease = def.AetherDisableGrease;
                 AetherEchDomain = def.AetherEchDomain;
@@ -1342,7 +1342,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         try
         {
             
-            
             if (wasConnected) await _tunnel.StopAsync();
 
             var helperStarted = await _appUpdate.InstallAsync(_appDownloadedFile, release.Version);
@@ -1419,9 +1418,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         return false;
     }
 
-    
-    
-    
     public ObservableCollection<SettingOptionItem> ProxySchemes { get; } = new()
     {
         new("http", "HTTP / HTTPS Proxy"),
@@ -1470,20 +1466,8 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         _settingsService.Settings.UpstreamProxyUsername = user;
         _settingsService.Settings.UpstreamProxyPassword = pass;
 
-        
-        
-        
         DebouncedSave();
     }
-
-    
-    
-    
-    
-    
-    
-    
-    
 
     private readonly Debouncer _saveDebouncer = new(TimeSpan.FromMilliseconds(400));
     private readonly Debouncer _restartDebouncer = new(TimeSpan.FromMilliseconds(700));
@@ -1511,8 +1495,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         OnPropertyChanged(nameof(UpstreamProxyWarning));
         OnPropertyChanged(nameof(HasUpstreamProxyWarning));
 
-        
-        
         if (_suppressUpstreamProxySideEffects) return;
 
         _settingsService.Settings.UpstreamProxyEnabled = value;
@@ -1560,9 +1542,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
     public bool SupportsProxyCredentials => true;
 
-    
-    
-    
     public bool SupportsProxyPassword =>
     !string.Equals(NormalizeScheme(SelectedProxyScheme), "socks4a", StringComparison.OrdinalIgnoreCase);
 
@@ -1956,12 +1935,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         _settingsService.Settings.ProtocolMode = mode;
         _settingsService.Save();
 
-        
-        
-        
-        
-        
-        
         OnPropertyChanged(nameof(IsAutoProtocolMode));
         OnPropertyChanged(nameof(IsDirectMode));
         OnPropertyChanged(nameof(IsCdnFrontingMode));
@@ -1978,11 +1951,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         OnPropertyChanged(nameof(HasUpstreamProxyWarning));
         OnPropertyChanged(nameof(CanEditAdvancedTunneling));
 
-        
-        
-        
-        
-        
         if (mode == "direct" && string.IsNullOrWhiteSpace(ProxyHost) && UpstreamProxyEnabled)
         {
             _suppressUpstreamProxySideEffects = true;
@@ -2155,14 +2123,8 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             ("legacy-android-overrides", Loc.Of("Legacy Android"), Loc.Of("Core Fallback"), "#6366F1", "Cellphone"),
         };
 
-        
-        
-        
-        
-        
         var wanted = defs.Select(d => d.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        
         for (int i = CdnProviders.Count - 1; i >= 0; i--)
         {
             if (!wanted.Contains(CdnProviders[i].Key)) CdnProviders.RemoveAt(i);
@@ -2190,8 +2152,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             }
             else
             {
-                
-                
                 
                 existing.Name = name;
                 existing.Badge = badge;
@@ -2269,15 +2229,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         OnPropertyChanged(nameof(CdnCorpusSummary));
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-
     private bool _suppressProtocolSideEffects;
     private bool _suppressMethodSideEffects;
     private bool _suppressAetherSideEffects;
@@ -2300,7 +2251,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
     public bool CanChangeMethod => _tunnel.State != ConnectionState.Connecting && _tunnel.State != ConnectionState.Disconnecting;
 
-    
     [ObservableProperty] private string _selectedConnectionMethod = "masque";
     partial void OnSelectedConnectionMethodChanged(string value)
     {
@@ -2323,6 +2273,10 @@ public sealed partial class SettingsViewModel : PageViewModelBase
                 {
                     SelectedAetherProtocol = targetProto;
                 }
+            }
+            else if (token == "v2ray" && SelectedChainedSubMode != "v2ray")
+            {
+                SelectedChainedSubMode = "v2ray";
             }
         }
         RaiseMethodVisibility();
@@ -2362,6 +2316,9 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         OnPropertyChanged(nameof(IsAetherMimSelected));
         OnPropertyChanged(nameof(ShowsMasqueOptions));
         OnPropertyChanged(nameof(ShowsTlsExtras));
+        OnPropertyChanged(nameof(CanUseHandshakeVia));
+        OnPropertyChanged(nameof(HandshakeViaHint));
+        OnPropertyChanged(nameof(CanUseGoolNat64));
         OnPropertyChanged(nameof(AetherModeTitle));
         OnPropertyChanged(nameof(ManualEndpointHint));
         OnPropertyChanged(nameof(ManualEndpointDescription));
@@ -2390,8 +2347,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     private void RestartIfActive(ConnectionMethod owner)
     {
     }
-
-    
 
     public ObservableCollection<SettingOptionItem> AetherProtocols { get; } = new()
     {
@@ -2809,8 +2764,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         RestartIfActive(ConnectionMethod.Masque);
     }
     
-    
-    
     public ObservableCollection<SettingOptionItem> AetherMasqueTransports { get; } = new()
     {
         new("h2", "HTTP/2 (TCP)"),
@@ -2823,6 +2776,8 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         OnPropertyChanged(nameof(AetherQuicEnabled));
         OnPropertyChanged(nameof(CanUseFragment));
         OnPropertyChanged(nameof(FragmentHint));
+        OnPropertyChanged(nameof(CanUseHandshakeVia));
+        OnPropertyChanged(nameof(HandshakeViaHint));
         if (_suppressAetherSideEffects) return;
         var normalized = AetherEngine.NormalizeTransport(value);
         _settingsService.Settings.AetherMasqueTransport = normalized;
@@ -2861,7 +2816,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         _settingsService.Save();
         RestartIfActive(ConnectionMethod.Masque);
     }
-
 
     public ObservableCollection<SettingOptionItem> AetherIdentityAcquisitionMethods { get; } = new()
     {
@@ -3117,7 +3071,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
     public ObservableCollection<SettingOptionItem> AetherGoolModes { get; } = new()
     {
-        new("masque", "WARP inside MASQUE"),
+        new("masque", "WireGuard over MASQUE (foreign exit)"),
         new("classic", "Classic WARP-in-WARP"),
     };
 
@@ -3141,8 +3095,105 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
         OnPropertyChanged(nameof(CanEditWiwPeers));
         OnPropertyChanged(nameof(ShowsTlsExtras));
+        OnPropertyChanged(nameof(CanUseHandshakeVia));
+        OnPropertyChanged(nameof(HandshakeViaHint));
+        OnPropertyChanged(nameof(CanUseGoolNat64));
         RestartIfActive(ConnectionMethod.WarpOnWarp);
         RestartIfActive(ConnectionMethod.WireGuard);
+    }
+
+    public ObservableCollection<SettingOptionItem> AetherGoolNat64Options { get; } = new()
+    {
+        new("", "Auto (NL, GB, FI, US)"),
+        new("NL", "Netherlands (NL)"),
+        new("GB", "United Kingdom (GB)"),
+        new("FI", "Finland (FI)"),
+        new("US", "United States (US)"),
+        new("off", "Off (Direct)"),
+    };
+
+    public bool CanUseGoolNat64 => IsAetherWiwSelected && !IsClassicGool;
+
+    [ObservableProperty]
+    private string _aetherGoolNat64 = "";
+
+    partial void OnAetherGoolNat64Changed(string value)
+    {
+        var normalized = NormalizeGoolNat64(value);
+        if (!string.Equals(value, normalized, StringComparison.Ordinal))
+        {
+            _aetherGoolNat64 = normalized;
+            OnPropertyChanged(nameof(AetherGoolNat64));
+        }
+        if (_suppressAetherSideEffects) return;
+        _settingsService.Settings.AetherGoolNat64 = normalized;
+        _settingsService.Save();
+        RestartIfActive(ConnectionMethod.WarpOnWarp);
+    }
+
+    private static string NormalizeGoolNat64(string? raw)
+    {
+        var v = (raw ?? "").Trim();
+        if (v.Length == 0) return "";
+        if (string.Equals(v, "off", StringComparison.OrdinalIgnoreCase)) return "off";
+        var upper = v.ToUpperInvariant();
+        return upper is "NL" or "GB" or "FI" or "US" ? upper : v;
+    }
+
+    public bool CanUseHandshakeVia => IsAetherMasqueSelected && AetherQuicEnabled;
+
+    public string HandshakeViaHint => CanUseHandshakeVia
+        ? Loc.Of("Handshake through a foreign relay/country (e.g. DE) then migrate QUIC to direct traffic at full speed. Country code uses Psiphon; or enter socks5:// / http://.")
+        : Loc.Of("Switch Transport Protocol to HTTP/3 (QUIC) to enable QUIC Connection Migration (--handshake-via).");
+
+    public ObservableCollection<SettingOptionItem> AetherHandshakeViaPresets { get; } = new()
+    {
+        new("", "Off (Direct)"),
+        new("DE", "Germany (DE)"),
+        new("NL", "Netherlands (NL)"),
+        new("GB", "United Kingdom (GB)"),
+        new("US", "United States (US)"),
+        new("FR", "France (FR)"),
+        new("FI", "Finland (FI)"),
+        new("SE", "Sweden (SE)"),
+    };
+
+    private bool _suppressHandshakeViaPresetSync;
+
+    [ObservableProperty]
+    private string _aetherHandshakeVia = "";
+
+    partial void OnAetherHandshakeViaChanged(string value)
+    {
+        if (!_suppressHandshakeViaPresetSync)
+        {
+            _suppressHandshakeViaPresetSync = true;
+            try { SelectedAetherHandshakeViaPreset = FindMatchingHandshakeViaPresetKey(value); }
+            finally { _suppressHandshakeViaPresetSync = false; }
+        }
+        if (_suppressAetherSideEffects) return;
+        _settingsService.Settings.AetherHandshakeVia = value?.Trim() ?? "";
+        _settingsService.Save();
+        RestartIfActive(ConnectionMethod.Masque);
+    }
+
+    [ObservableProperty]
+    private string? _selectedAetherHandshakeViaPreset = "";
+
+    partial void OnSelectedAetherHandshakeViaPresetChanged(string? value)
+    {
+        if (_suppressHandshakeViaPresetSync || value is null) return;
+        _suppressHandshakeViaPresetSync = true;
+        try { AetherHandshakeVia = value; }
+        finally { _suppressHandshakeViaPresetSync = false; }
+    }
+
+    private static string? FindMatchingHandshakeViaPresetKey(string? raw)
+    {
+        var trimmed = (raw ?? "").Trim();
+        if (trimmed.Length == 0) return "";
+        var upper = trimmed.ToUpperInvariant();
+        return upper is "DE" or "NL" or "GB" or "US" or "FR" or "FI" or "SE" ? upper : null;
     }
 
     public string GoolHint => IsClassicGool
@@ -3240,7 +3291,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     public string ExitLocSecsLabel => Loc.Of("Recheck exit country every (seconds)");
     public string ExitLocSecsHint => Loc.Of(
         "A tunnel that moves to a rejected country is dropped and replaced. Blank keeps Aether's own interval.");
-
 
     public bool CanShapeTls =>
         AetherExtras.TlsSurfaceFor(_settingsService.Settings, SelectedAetherMethod)
@@ -3374,16 +3424,133 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         RestartIfActive(ConnectionMethod.Masque);
     }
 
+    private bool _suppressMasqueSniPresetSync;
+    private CancellationTokenSource? _masqueSniScanCts;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(MasqueSniHint))]
     private string _aetherMasqueSni = "";
 
     partial void OnAetherMasqueSniChanged(string value)
     {
+        if (!_suppressMasqueSniPresetSync)
+        {
+            _suppressMasqueSniPresetSync = true;
+            try { SelectedAetherMasqueSniPreset = FindMatchingMasqueSniPresetKey(value); }
+            finally { _suppressMasqueSniPresetSync = false; }
+        }
         if (_suppressAetherSideEffects) return;
         _settingsService.Settings.AetherMasqueSni = value?.Trim() ?? "";
         _settingsService.Save();
         RestartIfActive(ConnectionMethod.Masque);
+    }
+
+    [ObservableProperty]
+    private string? _selectedAetherMasqueSniPreset = "";
+
+    partial void OnSelectedAetherMasqueSniPresetChanged(string? value)
+    {
+        if (_suppressMasqueSniPresetSync || value is null) return;
+        _suppressMasqueSniPresetSync = true;
+        try { AetherMasqueSni = value; }
+        finally { _suppressMasqueSniPresetSync = false; }
+    }
+
+    public ObservableCollection<SettingOptionItem> AetherMasqueSniPresets { get; } = BuildMasqueSniPresets();
+
+    private static ObservableCollection<SettingOptionItem> BuildMasqueSniPresets()
+    {
+        var list = new ObservableCollection<SettingOptionItem>
+        {
+            new("", "Default (www.cloudflare.com)"),
+        };
+        foreach (var sni in MasqueSniProbe.PresetSnis)
+        {
+            list.Add(new SettingOptionItem { Key = sni, English = sni, Localizable = false });
+        }
+        return list;
+    }
+
+    private static string? FindMatchingMasqueSniPresetKey(string? raw)
+    {
+        var trimmed = (raw ?? "").Trim();
+        if (trimmed.Length == 0) return "";
+        return MasqueSniProbe.PresetSnis.FirstOrDefault(
+            s => string.Equals(s, trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [ObservableProperty]
+    private bool _isScanningAetherMasqueSni;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAetherMasqueSniStatus))]
+    private string _aetherMasqueSniStatus = "";
+
+    public bool HasAetherMasqueSniStatus => AetherMasqueSniStatus.Length > 0;
+
+    [RelayCommand]
+    private async Task ScanAetherMasqueSniAsync()
+    {
+        var existing = Interlocked.Exchange(ref _masqueSniScanCts, null);
+        if (existing is not null)
+        {
+            try { existing.Cancel(); existing.Dispose(); } catch { }
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _masqueSniScanCts = cts;
+        var ct = cts.Token;
+
+        IsScanningAetherMasqueSni = true;
+        AetherMasqueSniStatus = Loc.T("aetherSniScanning", "Scanning MASQUE SNIs...");
+
+        try
+        {
+            var peer = !string.IsNullOrWhiteSpace(AetherManualPeer)
+                ? AetherManualPeer
+                : _settingsService.Settings.AetherEndpointMasque;
+
+            var results = await MasqueSniProbe.ScanAsync(
+                peer,
+                (done, total, best) =>
+                {
+                    var text = best is not null
+                        ? $"{done}/{total} · {best.Sni} ({best.LatencyMs} ms)"
+                        : $"{done}/{total}";
+                    var disp = System.Windows.Application.Current?.Dispatcher;
+                    if (disp is not null && !disp.CheckAccess())
+                        _ = disp.BeginInvoke(() => AetherMasqueSniStatus = text);
+                    else
+                        AetherMasqueSniStatus = text;
+                },
+                ct).ConfigureAwait(true);
+
+            if (results.Count > 0)
+            {
+                var winner = results[0];
+                AetherMasqueSni = winner.Sni;
+                AetherMasqueSniStatus = string.Format(
+                    Loc.T("aetherSniFound", "Best SNI: {0} ({1} ms) · {2}/{3} working"),
+                    winner.Sni, winner.LatencyMs, results.Count, MasqueSniProbe.PresetSnis.Count);
+            }
+            else
+            {
+                AetherMasqueSniStatus = Loc.T(
+                    "aetherSniNone",
+                    "No working SNI found on IPv4. Try IPv6 or enter an SNI manually.");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            AetherMasqueSniStatus = "";
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _masqueSniScanCts, null, cts);
+            cts.Dispose();
+            IsScanningAetherMasqueSni = false;
+        }
     }
 
     [ObservableProperty]
@@ -3482,11 +3649,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         _settingsService.Save();
     }
 
-
-    
-
-    
-    
     public ObservableCollection<Country> TorExitCountries { get; } = CountryHelper.BuildTorExitRegions();
     public string TorExitCountryLabel => Loc.Of("Tor exit country");
 
@@ -3546,8 +3708,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
     [RelayCommand]
     private void ClearTorBridges() => TorBridges = "";
-
-    
 
     [ObservableProperty] private string _shardCustomCfIp = "";
     partial void OnShardCustomCfIpChanged(string value)
@@ -3739,8 +3899,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         ShardCustomCfIp = "";
     }
 
-    
-
     public sealed record ChainedOuterOption(string Key, string English, string EnglishDescription) : LocalizedItem
     {
         public string Display => Loc.Of(English);
@@ -3763,6 +3921,8 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
     public ObservableCollection<ChainedSubModeOption> ChainedSubModes { get; } = new()
     {
+        new("v2ray", "V2Ray (Direct)", "Direct standalone connection using your own V2Ray / Xray / Sing-box config", "V2Ray", "EthernetCable"),
+
         new("psiphon_warp", "Psiphon over WARP", "Multi-hop: Psiphon routed inside Cloudflare WARP/MASQUE tunnel", "Psiphon", "ShieldLock"),
         new("psiphon_v2ray", "Psiphon over V2Ray", "Multi-hop: Psiphon routed inside V2Ray (Xray/Sing-box) proxy node", "Psiphon", "ShieldLock"),
         new("psiphon_foxy", "Psiphon over Foxy", "Multi-hop: Psiphon routed inside Firefox VPN (Foxy)", "Psiphon", "ShieldLock"),
@@ -3782,6 +3942,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     };
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsStandaloneV2Ray))]
     [NotifyPropertyChangedFor(nameof(IsChainedPsiphonWarp))]
     [NotifyPropertyChangedFor(nameof(IsChainedTorWarp))]
     [NotifyPropertyChangedFor(nameof(IsChainedFoxyWarp))]
@@ -3804,11 +3965,11 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         _settingsService.Settings.ChainedSubMode = value;
         _settingsService.Save();
 
-        
-        if (CurrentMethod.IsChained())
+        if (CurrentMethod.IsChained() || CurrentMethod == ConnectionMethod.V2Ray)
         {
             var targetMethod = value switch
             {
+                "v2ray" => ConnectionMethod.V2Ray,
                 "psiphon_v2ray" => ConnectionMethod.PsiphonOverV2Ray,
                 "psiphon_foxy" => ConnectionMethod.PsiphonOverFoxy,
                 "psiphon_lantern" => ConnectionMethod.PsiphonOverLantern,
@@ -3824,7 +3985,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             if (CurrentMethod != targetMethod)
             {
                 
-                
                 _settingsService.Settings.ConnectionMethod = targetMethod.ToToken();
                 _settingsService.Save();
 
@@ -3837,6 +3997,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         }
     }
 
+    public bool IsStandaloneV2Ray => SelectedChainedSubMode == "v2ray";
     public bool IsChainedPsiphonWarp => SelectedChainedSubMode == "psiphon_warp";
     public bool IsChainedTorWarp => SelectedChainedSubMode == "tor_warp";
     public bool IsChainedFoxyWarp => SelectedChainedSubMode == "foxy_warp";
@@ -3848,25 +4009,29 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     public bool IsChainedWarpV2Ray => SelectedChainedSubMode == "warp_v2ray";
     public bool IsChainedLanternWarp => SelectedChainedSubMode == "lantern_warp";
     public bool IsChainedVeepWarp => SelectedChainedSubMode == "veep_warp";
-    public bool IsChainedV2Ray => IsChainedPsiphonV2Ray || IsChainedTorV2Ray || IsChainedFoxyV2Ray
+    public bool IsChainedV2Ray => IsStandaloneV2Ray || IsChainedPsiphonV2Ray || IsChainedTorV2Ray || IsChainedFoxyV2Ray
                                   || IsChainedWarpV2Ray || CurrentMethod.IsV2Ray();
     public bool IsChainedWarp => IsChainedPsiphonWarp || IsChainedTorWarp || IsChainedFoxyWarp || IsChainedLanternWarp || IsChainedVeepWarp;
 
-    public string ChainedV2RayBannerTitle => IsChainedTorV2Ray
-        ? Loc.Of("Tor over V2Ray (Xray / Sing-box)")
-        : IsChainedFoxyV2Ray
-            ? Loc.Of("Foxy over V2Ray (Xray / Sing-box)")
-            : IsChainedWarpV2Ray
-                ? Loc.Of("WARP over V2Ray (Xray / Sing-box)")
-                : Loc.Of("Psiphon over V2Ray (Xray / Sing-box)");
+    public string ChainedV2RayBannerTitle => IsStandaloneV2Ray
+        ? Loc.Of("V2Ray (Xray / Sing-box)")
+        : IsChainedTorV2Ray
+            ? Loc.Of("Tor over V2Ray (Xray / Sing-box)")
+            : IsChainedFoxyV2Ray
+                ? Loc.Of("Foxy over V2Ray (Xray / Sing-box)")
+                : IsChainedWarpV2Ray
+                    ? Loc.Of("WARP over V2Ray (Xray / Sing-box)")
+                    : Loc.Of("Psiphon over V2Ray (Xray / Sing-box)");
 
-    public string ChainedV2RayBannerDesc => IsChainedTorV2Ray
-        ? Loc.Of("Routes all Tor traffic through your upstream V2Ray proxy node for deep censorship evasion with onion privacy.")
-        : IsChainedFoxyV2Ray
-            ? Loc.Of("Routes all Firefox VPN traffic through your upstream V2Ray proxy node to bypass heavy firewalls with dual encryption.")
-            : IsChainedWarpV2Ray
-                ? Loc.Of("Routes Cloudflare WARP traffic through your upstream V2Ray proxy node to bypass heavy firewalls with dual encryption.")
-                : Loc.Of("Routes all Psiphon traffic through your upstream V2Ray proxy node to bypass heavy firewalls with dual encryption.");
+    public string ChainedV2RayBannerDesc => IsStandaloneV2Ray
+        ? Loc.Of("Connect directly through your own V2Ray / Xray / Sing-box configuration with full core and transport settings.")
+        : IsChainedTorV2Ray
+            ? Loc.Of("Routes all Tor traffic through your upstream V2Ray proxy node for deep censorship evasion with onion privacy.")
+            : IsChainedFoxyV2Ray
+                ? Loc.Of("Routes all Firefox VPN traffic through your upstream V2Ray proxy node to bypass heavy firewalls with dual encryption.")
+                : IsChainedWarpV2Ray
+                    ? Loc.Of("Routes Cloudflare WARP traffic through your upstream V2Ray proxy node to bypass heavy firewalls with dual encryption.")
+                    : Loc.Of("Routes all Psiphon traffic through your upstream V2Ray proxy node to bypass heavy firewalls with dual encryption.");
 
     [ObservableProperty] private string _selectedChainedOuterTransport = "auto";
     partial void OnSelectedChainedOuterTransportChanged(string value)
@@ -3922,8 +4087,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         RestartIfActive(ConnectionMethod.VeepOverWarp);
     }
 
-    
-
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsXrayCoreSelected))]
     [NotifyPropertyChangedFor(nameof(IsSingBoxCoreSelected))]
@@ -3947,8 +4110,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
     [RelayCommand]
     private void SelectSingBoxCore() => SelectedV2RayCore = "sing_box";
-
-    
 
     [ObservableProperty] private string _v2RayInboundPort = "10808";
     partial void OnV2RayInboundPortChanged(string value)
@@ -4062,8 +4223,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         _settingsService.Settings.SingBoxFragmentFallbackDelay = string.IsNullOrWhiteSpace(value) ? "500ms" : value.Trim();
         DebouncedSave();
     }
-
-    
 
     public ObservableRangeCollection<V2RayConfigItemViewModel> V2RayConfigs { get; } = new();
 
@@ -4326,8 +4485,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         Ui.SetClipboard(item.ShareLink);
     }
 
-    
-
     [ObservableProperty] private bool _isClearAllConfigsDialogOpen;
 
     [RelayCommand]
@@ -4349,8 +4506,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         IsClearAllConfigsDialogOpen = false;
         RefreshV2RayListMetadata();
     }
-
-    
 
     [ObservableProperty] private bool _isImportDialogOpen;
     [ObservableProperty] private string _importLinkText = "";
@@ -4423,9 +4578,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             if (outcome.Error is not null)
             {
                 
-                
-                
-                
                 ImportErrorText = string.Format(
                     Loc.Of("Imported {0} node(s), but one entry failed: {1}"),
                     entries.Count,
@@ -4448,8 +4600,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             HasImportError = true;
         }
     }
-
-    
 
     [ObservableProperty] private bool _isAddEditConfigDialogOpen;
     [ObservableProperty] private bool _isEditingConfig;
@@ -4884,10 +5034,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         }
     }
 
-    
-    
-    
-
     [ObservableProperty]
     private string _aetherInstalledVersion = "v1.7.0";
 
@@ -5044,8 +5190,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
                 AetherStatusColor = p < 95 ? "#00D4FF" : "#F59E0B";
             });
 
-            
-            
             if (wasConnected) await _tunnel.StopAsync();
 
             var success = await _coreUpdateService.UpdateCoreAsync("aether", progress);
@@ -5081,7 +5225,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     private void RestartApplication()
     {
         
-        
         Ui.RequestRelaunchOnExit();
         ForceExitCurrentInstance();
     }
@@ -5110,10 +5253,6 @@ public sealed class CdnProviderItem : ObservableObject
 {
     public string Key { get; init; } = "";
 
-    
-    
-    
-    
     private string _name = "";
     public string Name
     {

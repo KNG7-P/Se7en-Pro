@@ -118,8 +118,6 @@ public partial class AppPickerDialog : Window
 
         if (dialog.ShowDialog(this) != true) return;
 
-        
-        
         SelectedValues = dialog.FileNames
             .Select(p => ToRuleValue(p, MatchByPathCheckBox.IsChecked == true))
             .Where(v => v.Length > 0)

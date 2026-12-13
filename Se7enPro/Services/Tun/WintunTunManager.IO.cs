@@ -18,17 +18,6 @@ public sealed partial class WintunTunManager
         try
         {
             
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
             var file = new FileInfo(_logPath!);
             var carried = file.Exists ? file.Length : 0L;
             if (carried > LogByteCap)
@@ -119,12 +108,6 @@ public sealed partial class WintunTunManager
             _ = p.StandardError.ReadToEndAsync();
             await p.WaitForExitAsync();
 
-            
-            
-            
-            
-            
-            
             var staleAdapterId = WintunRouteApi.FindAdapter(TunInterfaceName)?.Id;
             var ids = OwnWintunDeviceIds(output, staleAdapterId);
             if (ids.Count == 0)
@@ -155,8 +138,6 @@ public sealed partial class WintunTunManager
                 try
                 {
                     await rp.WaitForExitAsync(timeout.Token);
-                    
-                    
                     
                     WriteDiag($"pnputil pre-cleanup: removed '{id}' (exit={rp.ExitCode})");
                 }
@@ -342,7 +323,7 @@ public sealed partial class WintunTunManager
         {
             try
             {
-                var dir = Path.Combine(root, "Se7en", legacy);
+                var dir = Path.Combine(root, BuildIdentity.AppFolderName, legacy);
                 if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
                 dir = Path.Combine(root, "Psiphon", legacy);
                 if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);

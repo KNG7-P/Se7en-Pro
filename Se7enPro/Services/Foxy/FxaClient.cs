@@ -173,24 +173,47 @@ public sealed class FxaClient
                 refresh_token = account.RefreshToken,
                 scope = OAuthScope,
             });
-            using var doc = await FxaRequestAsync("POST", "/oauth/token", null, body, ct).ConfigureAwait(false);
-
-            var accessToken = doc.RootElement.TryGetProperty("access_token", out var a) ? a.GetString() : null;
-            if (string.IsNullOrWhiteSpace(accessToken))
+            JsonDocument doc;
+            try
             {
-                _logger.LogWarning("FxA refresh for {Email} returned no access_token.", account.Email);
-                return false;
+                doc = await FxaRequestAsync("POST", "/oauth/token", null, body, ct).ConfigureAwait(false);
+            }
+            catch (FxaException ex) when (ex.StatusCode == 406)
+            {
+                _logger.LogInformation("FxA refresh via /oauth/token hit Fastly 406; retrying via {Url}.", FxaOAuthTokenUrl);
+                var bytes = Encoding.UTF8.GetBytes(body);
+                using var tokenReq = new HttpRequestMessage(HttpMethod.Post, new Uri(FxaOAuthTokenUrl));
+                ApplyOAuthJsonHeaders(tokenReq);
+                tokenReq.Content = new ByteArrayContent(bytes);
+                tokenReq.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
+
+                using var tokenResp = await _http.SendAsync(tokenReq, ct).ConfigureAwait(false);
+                var tokenText = await tokenResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                if (!tokenResp.IsSuccessStatusCode)
+                    throw ParseFxaError(tokenText, (int)tokenResp.StatusCode);
+
+                doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(tokenText) ? "{}" : tokenText);
             }
 
-            var refreshToken = doc.RootElement.TryGetProperty("refresh_token", out var r) ? r.GetString() : null;
-            long? expiresIn = doc.RootElement.TryGetProperty("expires_in", out var e) && e.TryGetInt64(out var s)
-                ? s : null;
-            var expiry = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + (expiresIn ?? 3600);
+            using (doc)
+            {
+                var accessToken = doc.RootElement.TryGetProperty("access_token", out var a) ? a.GetString() : null;
+                if (string.IsNullOrWhiteSpace(accessToken))
+                {
+                    _logger.LogWarning("FxA refresh for {Email} returned no access_token.", account.Email);
+                    return false;
+                }
 
-            account.ApplyRefreshedTokens(accessToken,
-                string.IsNullOrWhiteSpace(refreshToken) ? account.RefreshToken : refreshToken, expiry, persistUnderLock);
-            _logger.LogInformation("Refreshed access token for Firefox account {Email}.", account.Email);
-            return true;
+                var refreshToken = doc.RootElement.TryGetProperty("refresh_token", out var r) ? r.GetString() : null;
+                long? expiresIn = doc.RootElement.TryGetProperty("expires_in", out var e) && e.TryGetInt64(out var s)
+                    ? s : null;
+                var expiry = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + (expiresIn ?? 3600);
+
+                account.ApplyRefreshedTokens(accessToken,
+                    string.IsNullOrWhiteSpace(refreshToken) ? account.RefreshToken : refreshToken, expiry, persistUnderLock);
+                _logger.LogInformation("Refreshed access token for Firefox account {Email}.", account.Email);
+                return true;
+            }
         }
         catch (OperationCanceledException)
         {

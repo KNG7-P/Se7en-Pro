@@ -62,10 +62,13 @@ public static class HpackCodec
         return ms.ToArray();
     }
 
+    private const int DefaultMaxDynamicTableSize = 4096;
+
     public static int DecodeStatusCode(ReadOnlySpan<byte> headerBlock, List<(string Name, string Value)>? dynamicTable = null)
     {
         var pos = 0;
         var resolvedStatus = 0;
+        var maxTableSize = DefaultMaxDynamicTableSize;
         while (pos < headerBlock.Length)
         {
             var b = headerBlock[pos];
@@ -105,8 +108,7 @@ public static class HpackCodec
                 var value = ReadString(headerBlock, ref pos);
                 if (dynamicTable is not null)
                 {
-                    dynamicTable.Insert(0, (name, value));
-                    if (dynamicTable.Count > 128) dynamicTable.RemoveAt(dynamicTable.Count - 1);
+                    InsertDynamicEntry(dynamicTable, name, value, maxTableSize);
                 }
                 if (string.Equals(name, ":status", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out var status))
                     resolvedStatus = status;
@@ -121,8 +123,12 @@ public static class HpackCodec
             }
             else if ((b & 0x20) != 0)
             {
-                var maxSize = ReadInteger(headerBlock, ref pos, 5);
-                if (maxSize == 0) dynamicTable?.Clear();
+                var requestedSize = ReadInteger(headerBlock, ref pos, 5);
+                maxTableSize = Math.Clamp(requestedSize, 0, DefaultMaxDynamicTableSize);
+                if (dynamicTable is not null)
+                {
+                    EvictDynamicTable(dynamicTable, maxTableSize);
+                }
             }
             else
             {
@@ -130,6 +136,47 @@ public static class HpackCodec
             }
         }
         return resolvedStatus;
+    }
+
+    private static int DynamicEntrySize(string name, string value) =>
+        Encoding.UTF8.GetByteCount(name) + Encoding.UTF8.GetByteCount(value) + 32;
+
+    private static void InsertDynamicEntry(
+        List<(string Name, string Value)> dynamicTable,
+        string name,
+        string value,
+        int maxTableSize)
+    {
+        var entrySize = DynamicEntrySize(name, value);
+        if (entrySize > maxTableSize)
+        {
+            dynamicTable.Clear();
+            return;
+        }
+        dynamicTable.Insert(0, (name, value));
+        EvictDynamicTable(dynamicTable, maxTableSize);
+    }
+
+    private static void EvictDynamicTable(List<(string Name, string Value)> dynamicTable, int maxTableSize)
+    {
+        if (maxTableSize <= 0)
+        {
+            dynamicTable.Clear();
+            return;
+        }
+        var total = 0;
+        var keep = 0;
+        for (var i = 0; i < dynamicTable.Count; i++)
+        {
+            var sz = DynamicEntrySize(dynamicTable[i].Name, dynamicTable[i].Value);
+            if (total + sz > maxTableSize) break;
+            total += sz;
+            keep = i + 1;
+        }
+        if (keep < dynamicTable.Count)
+        {
+            dynamicTable.RemoveRange(keep, dynamicTable.Count - keep);
+        }
     }
 
     private static string ResolveHeaderName(
@@ -185,8 +232,11 @@ public static class HpackCodec
         while (pos < span.Length)
         {
             var b = span[pos++];
-            value += (b & 0x7F) << shift;
-            shift += 7;
+            if (shift < 28)
+            {
+                value += (b & 0x7F) << shift;
+                shift += 7;
+            }
             if ((b & 0x80) == 0) break;
         }
         return value;

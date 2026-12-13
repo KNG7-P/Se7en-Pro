@@ -30,17 +30,10 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
     private const int MaxConsecutiveFastFailures = 6;
     private static readonly TimeSpan FastFailWindow = TimeSpan.FromSeconds(20);
 
-    
-    
-    
     private volatile bool _readyProbeTimedOut;
     private int _consecutiveReadyTimeouts;
     private const int MaxConsecutiveReadyTimeouts = 3;
 
-    
-    
-    
-    
     private int _processGeneration;
     private int _readinessProbeGeneration;
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
@@ -60,8 +53,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
         _httpBridge.BytesTransferredChanged += OnBridgeBytesChanged;
     }
 
-    
-    
     private void OnBridgeBytesChanged(object? sender, EventArgs e) => RaiseBytesChanged();
 
     public ConnectionState State { get; private set; } = ConnectionState.Disconnected;
@@ -88,10 +79,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
         _availableRegions.AddRange(regions);
     }
 
-    
-    
-    
-    
     public long BytesSent => _socksBridge.BytesSent + _httpBridge.BytesSent;
     public long BytesReceived => _socksBridge.BytesReceived + _httpBridge.BytesReceived;
 
@@ -113,7 +100,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
         try { ConnectProgressChanged?.Invoke(this, EventArgs.Empty); } catch { }
     }
 
-    
     protected void RaiseNotice(Notice n) => NoticeReceived?.Invoke(this, n);
     protected void RaiseRouteChanged() => RouteChanged?.Invoke(this, EventArgs.Empty);
     protected void RaiseBytesChanged() => BytesTransferredChanged?.Invoke(this, EventArgs.Empty);
@@ -150,7 +136,7 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
 
     internal string WorkDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Se7en",
+        BuildIdentity.AppFolderName,
         WorkSubdirectory);
 
     public virtual Task<bool> RecoverFromMissingPrerequisitesAsync(CancellationToken ct)
@@ -164,12 +150,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
 
     private async Task StartAsyncCoreAsync()
     {
-        
-        
-        
-        
-        
-        
         
         var existingProcess = _process;
         if (existingProcess is not null && !existingProcess.HasExited)
@@ -198,8 +178,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
         SetState(ConnectionState.Connecting);
         Log($"Starting {EngineDisplayName}...");
 
-        
-        
         HttpProxyPort = 0;
         ConnectedServerRegion = "";
         CurrentRouteIp = "";
@@ -257,7 +235,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
                 publishedHttp = PickFreeLoopbackPort(publishedSocks);
             }
 
-            
             var canExposeLan = LanPolicy.CanExpose(s);
             var useDirectLanBind = canExposeLan && SupportsNativeLanExposure;
             var avoidList = new List<int> { publishedSocks, publishedHttp };
@@ -312,8 +289,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 
-                
-                
                 RedirectStandardInput = true,
             };
             psi.EnvironmentVariables["GOMEMLIMIT"] = "128MiB";
@@ -327,8 +302,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
             }
             foreach (var arg in launch.Arguments) psi.ArgumentList.Add(arg);
 
-
-            
             _processGeneration++;
             var generation = _processGeneration;
 
@@ -347,7 +320,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
             proc.BeginOutputReadLine();
             proc.BeginErrorReadLine();
 
-            
             try
             {
                 if (!string.IsNullOrEmpty(launch.StdinPrimer))
@@ -400,13 +372,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
         _consecutiveFastFailures = 0;
         CancelPendingRestart();
 
-        
-        
-        
-        
-        
-        
-        
         _processGeneration++;
 
         var proc = _process;
@@ -452,7 +417,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
     private void OnProcessExited(int generation)
     {
         
-        
         if (generation != _processGeneration)
         {
             _logger.LogInformation(
@@ -494,7 +458,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
     private void NoteFailureAndMaybeRestart(bool ranLongEnough, bool readyTimedOut = false)
     {
         
-        
         _ = RunGatedAsync(() => NoteFailureAndMaybeRestartCore(ranLongEnough, readyTimedOut));
     }
 
@@ -506,8 +469,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
             return;
         }
 
-        
-        
         if (readyTimedOut) _consecutiveReadyTimeouts++;
 
         if (ranLongEnough && !readyTimedOut)
@@ -569,7 +530,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
             if (!_userWantsConnection)
             {
                 
-                
                 if (State == ConnectionState.Connecting) SetState(ConnectionState.Disconnected);
                 return;
             }
@@ -590,8 +550,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
         try { cts.Cancel(); } catch { }
         try { cts.Dispose(); } catch { }
     }
-
-    
 
     private void StartReadinessProbe(Process proc, int generation, int socksPort, CancellationToken ct)
     {
@@ -719,8 +677,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
         }, ct);
     }
 
-    
-
     private static int SanitizeListenPort(int port)
         => port is >= 1 and <= 65535 ? port : 0;
 
@@ -754,9 +710,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
 
     protected static int PickFreeLoopbackPort(params int[] avoid)
     {
-        
-        
-        
         
         for (var attempt = 0; attempt < 64; attempt++)
         {
@@ -824,7 +777,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
     private void SetState(ConnectionState s)
     {
         
-        
         if (s == ConnectionState.Connected && !_userWantsConnection) return;
         if (State == s) return;
         State = s;
@@ -840,8 +792,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
             if (s is ConnectionState.Disconnected or ConnectionState.Error)
             {
                 SetConnectProgress(0, "");
-                
-                
                 
                 _socksBridge.ResetCounters();
                 _httpBridge.ResetCounters();
@@ -889,12 +839,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
     public void Dispose()
     {
         
-        
-        
-        
-        
-        
-        
         _userWantsConnection = false;
         _processGeneration++;
         CancelPendingRestart();
@@ -903,8 +847,6 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
         try { _cts?.Dispose(); } catch { }
         _cts = null;
 
-        
-        
         try { _socksBridge.Stop(); } catch { }
         try { _httpBridge.Stop(); } catch { }
         _socksBridge.BytesTransferredChanged -= OnBridgeBytesChanged;

@@ -30,12 +30,6 @@ public static class SocksProbe
     {
         var gap = retryGap ?? TimeSpan.FromMilliseconds(1500);
 
-        
-        
-        
-        
-        
-        
         using var deadlineCts = new CancellationTokenSource();
         var remaining = deadline - DateTime.UtcNow;
         if (remaining <= TimeSpan.Zero) return null;
@@ -114,8 +108,6 @@ public static class SocksProbe
             return false;
         }
 
-        
-        
         byte[] req;
         if (IPAddress.TryParse(host, out var ip) &&
             ip.AddressFamily == AddressFamily.InterNetwork)
@@ -136,16 +128,11 @@ public static class SocksProbe
         }
         await stream.WriteAsync(req, ct);
 
-        
         var reply = new byte[4];
         await ReadExactAsync(stream, reply, ct);
         if (reply[0] != 0x05 || reply[1] != 0x00) return false;
         await DrainBoundAddressAsync(stream, reply[3], ct);
 
-        
-        
-        
-        
         var head = Encoding.ASCII.GetBytes(
             $"GET /generate_204 HTTP/1.1\r\nHost: {host}\r\nUser-Agent: Mozilla/5.0\r\nConnection: close\r\n\r\n");
         await stream.WriteAsync(head, ct);

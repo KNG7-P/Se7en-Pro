@@ -27,61 +27,68 @@ public sealed partial class WintunTunManager
         return set;
     }
 
-        private SocksDnsForwarder.SplitPolicy BuildSplitPolicy()
+    private SocksDnsForwarder.SplitPolicy BuildSplitPolicy()
     {
-        var s = _settings.Settings;
-        if (!s.SplitTunnelEnabled)
+        var plan = BuildSplitPlan();
+
+        var hasBlockDomains = plan.Enabled && plan.BlockedDomains.Count > 0;
+
+        if (!plan.Enabled || (plan.BypassDomains.Count == 0 && !hasBlockDomains))
         {
             return new SocksDnsForwarder.SplitPolicy
             {
                 ExcludeMode = true,
                 Domains = new List<string>(),
+                BlockedDomains = WidenDomainMatchSet(plan.BlockedDomains),
                 LocalDnsIp = null,
                 AddressSeen = null,
             };
         }
 
-        SplitRules.ClassifySplitEntries(s, out var domains, out _, out _, out _);
-        var include = string.Equals((s.SplitTunnelMode ?? "exclude").Trim(), "include", StringComparison.OrdinalIgnoreCase);
         static bool IsPublicTunnelDns(string ip) =>
             ip is "1.1.1.1" or "1.0.0.1" or "8.8.8.8" or "8.8.4.4"
                or "9.9.9.9" or "149.112.112.112"
                or "208.67.222.222" or "208.67.220.220"
                or "94.140.14.14" or "94.140.15.15";
+        var localDnsIps = _underlyingDnsServers
+            .Where(d => !IsPublicTunnelDns(d))
+            .ToList();
+        if (_realRouteKnown && !_realGateway.Equals(IPAddress.Any))
+        {
+            var gwStr = _realGateway.ToString();
+            if (!localDnsIps.Contains(gwStr, StringComparer.OrdinalIgnoreCase))
+                localDnsIps.Add(gwStr);
+        }
         var localDns = _underlyingDnsServers.FirstOrDefault();
         if (localDns is not null && IsPublicTunnelDns(localDns))
         {
-            localDns = _underlyingDnsServers.FirstOrDefault(d => !IsPublicTunnelDns(d))
-                ?? (_realRouteKnown && !_realGateway.Equals(IPAddress.Any) ? _realGateway.ToString() : null);
+            localDns = localDnsIps.FirstOrDefault();
         }
 
-        if (domains.Count > 0 && localDns is null)
+        if (plan.BypassDomains.Count > 0 && localDns is null && localDnsIps.Count == 0)
         {
             WriteDiag("NOTE: no underlying DNS server detected — bypass domains will resolve "
                       + "through the tunnel and may still surface the VPN IP.");
         }
-
         return new SocksDnsForwarder.SplitPolicy
         {
-            ExcludeMode = !include,
-            Domains = WidenDomainMatchSet(domains),
+            ExcludeMode = true,
+            Domains = WidenDomainMatchSet(plan.BypassDomains),
+            BlockedDomains = WidenDomainMatchSet(plan.BlockedDomains),
             LocalDnsIp = localDns,
+            LocalDnsIps = localDnsIps,
             AddressSeen = OnSplitAddressSeen,
         };
     }
 
-        private void OnSplitAddressSeen(IPAddress ip, string queriedName, bool viaTunnel)
+    private void OnSplitAddressSeen(IPAddress ip, string queriedName, bool viaTunnel)
     {
         if (ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) return;
 
-        var s = _settings.Settings;
-        if (!s.SplitTunnelEnabled) return;
-
-        var include = string.Equals((s.SplitTunnelMode ?? "exclude").Trim(), "include", StringComparison.OrdinalIgnoreCase);
-        if (viaTunnel != include) return;
-        if (include && UsesMihomoNativeSplitRules()) return;
-        if (!include && !_realRouteKnown) return;
-        if (include && IsProtectedEngineIp(ip)) return;
+        var plan = BuildSplitPlan();
+        if (!plan.Enabled || plan.BypassDomains.Count == 0) return;
+        if (plan.BlockedDomains.Contains(queriedName)) return;
+        if (!_realRouteKnown) return;
 
         try
         {
@@ -95,9 +102,7 @@ public sealed partial class WintunTunManager
                 }
             }
 
-            var entry = include
-                ? WintunRouteApi.AddRoute(_tunIfIndex, ip, 32, TunAddressV4)
-                : WintunRouteApi.AddRoute(_realIfIndex, ip, 32, _realGateway);
+            var entry = WintunRouteApi.AddRoute(_realIfIndex, ip, 32, _realGateway);
 
             var added = false;
             WintunRouteApi.RouteEntry? replaced = null;
@@ -131,8 +136,7 @@ public sealed partial class WintunTunManager
             }
             if (added)
             {
-                WriteDiag($"split dns: '{queriedName}' → {ip}; host route pinned "
-                          + $"{(include ? "via tunnel" : "direct (real gw)")}");
+                WriteDiag($"split dns: '{queriedName}' → {ip}; host route pinned direct (real gw)");
                 PersistRouteJournal();
                 WintunRouteApi.TryCloseTcpConnectionsTo(ip);
             }
@@ -191,11 +195,10 @@ public sealed partial class WintunTunManager
         {
             try
             {
-                var s = _settings.Settings;
-                if (s.SplitTunnelEnabled && _dnsForwarder is not null)
+                var plan = BuildSplitPlan();
+                if (plan.Enabled && _dnsForwarder is not null && plan.BypassDomains.Count > 0)
                 {
-                    SplitRules.ClassifySplitEntries(s, out var domains, out _, out _, out _);
-                    foreach (var d in WidenDomainMatchSet(domains))
+                    foreach (var d in WidenDomainMatchSet(plan.BypassDomains))
                     {
                         if (ct.IsCancellationRequested) return;
                         if (!d.Contains('.')) continue;

@@ -85,11 +85,6 @@ public sealed class AetherEngine : LocalSocksEngineBase
         return _identityProvisioner.HasValidIdentity(WorkDirectory, Method);
     }
 
-    
-    
-    
-    
-    
     private static readonly object OverrideLock = new();
     private static ConnectionMethod? _methodOverride;
 
@@ -117,15 +112,6 @@ public sealed class AetherEngine : LocalSocksEngineBase
 
     protected override string WorkSubdirectory => "aether";
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
     protected override TimeSpan ReadyTimeout
     {
         get
@@ -205,15 +191,10 @@ public sealed class AetherEngine : LocalSocksEngineBase
         {
             "--bind", $"127.0.0.1:{actualSocks}",
             
-            
-            
-            
-            
             "--http-proxy", $"127.0.0.1:{httpPort}",
             "--log-level", "info",
         };
 
-        
         switch (method)
         {
             case ConnectionMethod.WireGuard:
@@ -360,7 +341,6 @@ public sealed class AetherEngine : LocalSocksEngineBase
             args.Add(exitLoc);
         }
 
-        
         var noize = (noizeRaw ?? "").Trim();
         if (noize.Length > 0 && !noize.Equals("default", StringComparison.OrdinalIgnoreCase))
         {
@@ -368,7 +348,6 @@ public sealed class AetherEngine : LocalSocksEngineBase
             args.Add(noize);
         }
 
-        
         switch ((ipVerRaw ?? "4").Trim().ToLowerInvariant())
         {
             case "6":
@@ -521,10 +500,9 @@ public sealed class AetherEngine : LocalSocksEngineBase
             env["AETHER_MASQUE_H2_FRAGMENT_DELAY"] = fragDelay;
         }
 
-        if (isMasque)
+        if (isMasque && !string.IsNullOrWhiteSpace(s.AetherMasqueSni))
         {
-            var sni = !string.IsNullOrWhiteSpace(s.AetherMasqueSni) ? s.AetherMasqueSni.Trim() : "www.cloudflare.com";
-            env["AETHER_MASQUE_SNI"] = sni;
+            env["AETHER_MASQUE_SNI"] = s.AetherMasqueSni.Trim();
         }
 
         var primer = transport == "h2" ? "2\n" : "1\n";
@@ -534,8 +512,6 @@ public sealed class AetherEngine : LocalSocksEngineBase
             SocksPortOverride: actualSocks,
             EnvironmentVariables: env);
     }
-
-    
 
     private string _transportLabel = "";
     private string _obfuscationLabel = "";
@@ -608,10 +584,6 @@ public sealed class AetherEngine : LocalSocksEngineBase
             }
         }
 
-        
-        
-        
-        
         var cachedEdge = Extract(line, "verifying cached gateway ")
                       ?? Extract(line, "verifying cached WireGuard endpoint ");
         if (cachedEdge is not null)

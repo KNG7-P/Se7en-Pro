@@ -49,7 +49,6 @@ public sealed partial class DnsSettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(Labels));
     }
 
-
     public IReadOnlyList<DnsFieldRow> Rows { get; }
 
     public DnsFieldRow UdpRow => Rows[0];
@@ -81,7 +80,6 @@ public sealed partial class DnsSettingsViewModel : ObservableObject
         StrictMode
         && !UdpRow.HasEntries
         && (DotRow.HasEntries || DohRow.HasEntries);
-
 
     [RelayCommand(CanExecute = nameof(CanTest))]
     private async Task TestResolversAsync()
@@ -151,7 +149,6 @@ public sealed partial class DnsSettingsViewModel : ObservableObject
     }
 
     private const int ProbeTimeoutSeconds = 8;
-
 
     private void OnRowEdited(DnsFieldRow row)
     {

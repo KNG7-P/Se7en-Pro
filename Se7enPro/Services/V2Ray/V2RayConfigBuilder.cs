@@ -385,24 +385,34 @@ internal static class V2RayConfigBuilder
                     $"\"{c.Name}\" has an IP address ({sni}) as its SNI. TLS and Reality need a hostname.");
             }
 
+            var fp = string.IsNullOrWhiteSpace(c.Fingerprint) ? "chrome" : c.Fingerprint.Trim();
             streamSettings["realitySettings"] = new
             {
                 serverName = sni,
                 publicKey = c.PublicKey!,
                 shortId = c.ShortId ?? "",
                 spiderX = "/",
-                fingerprint = "chrome"
+                fingerprint = fp
             };
         }
         else if (security == "tls")
         {
             var sni = string.IsNullOrWhiteSpace(c.Sni) ? c.Host ?? c.Address : c.Sni;
+            var fp = string.IsNullOrWhiteSpace(c.Fingerprint) ? "chrome" : c.Fingerprint.Trim();
             var tlsDict = new Dictionary<string, object>
             {
                 ["serverName"] = sni,
-                ["fingerprint"] = "chrome"
+                ["fingerprint"] = fp
             };
-            if (network is "h2" or "http" or "xhttp" or "splithttp")
+            if (c.AllowInsecure)
+            {
+                tlsDict["allowInsecure"] = true;
+            }
+            if (!string.IsNullOrWhiteSpace(c.Alpn))
+            {
+                tlsDict["alpn"] = c.Alpn.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            }
+            else if (network is "h2" or "http" or "xhttp" or "splithttp")
             {
                 tlsDict["alpn"] = new[] { "h2", "http/1.1" };
             }
@@ -490,7 +500,15 @@ internal static class V2RayConfigBuilder
                 {
                     address = c.Address,
                     port = c.Port,
-                    users = new object[] { new { id = c.UserId, alterId = 0, security = "auto" } }
+                    users = new object[]
+                    {
+                        new
+                        {
+                            id = c.UserId,
+                            alterId = 0,
+                            security = string.IsNullOrWhiteSpace(c.Encryption) ? "auto" : c.Encryption.Trim().ToLowerInvariant()
+                        }
+                    }
                 }
             };
         }
@@ -634,7 +652,7 @@ internal static class V2RayConfigBuilder
         else if (proto == "vmess")
         {
             outb["uuid"] = c.UserId;
-            outb["security"] = "auto";
+            outb["security"] = string.IsNullOrWhiteSpace(c.Encryption) ? "auto" : c.Encryption.Trim().ToLowerInvariant();
         }
         else if (proto == "trojan")
         {
@@ -657,21 +675,22 @@ internal static class V2RayConfigBuilder
         {
             outb["type"] = "tuic";
             outb["uuid"] = c.UserId;
-            outb["password"] = c.UserId;
+            outb["password"] = !string.IsNullOrEmpty(c.Password) ? c.Password : c.UserId;
         }
 
         var singBoxSecurity = NormalizeStreamSecurity(c.Security);
         if (singBoxSecurity is "tls" or "reality")
         {
+            var sbFp = string.IsNullOrWhiteSpace(c.Fingerprint) ? "chrome" : c.Fingerprint.Trim();
             var tls = new Dictionary<string, object>
             {
                 ["enabled"] = true,
                 ["server_name"] = string.IsNullOrWhiteSpace(c.Sni) ? c.Host ?? c.Address : c.Sni,
-                ["insecure"] = false,
+                ["insecure"] = c.AllowInsecure,
                 ["utls"] = new
                 {
                     enabled = true,
-                    fingerprint = "chrome"
+                    fingerprint = sbFp
                 }
             };
             if (singBoxSecurity == "reality")
@@ -687,9 +706,16 @@ internal static class V2RayConfigBuilder
                 }
                 tls["reality"] = realityDict;
             }
-            if (singBoxSecurity == "tls" && netRaw is "h2" or "http" or "grpc")
+            if (singBoxSecurity == "tls")
             {
-                tls["alpn"] = new[] { "h2", "http/1.1" };
+                if (!string.IsNullOrWhiteSpace(c.Alpn))
+                {
+                    tls["alpn"] = c.Alpn.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                }
+                else if (netRaw is "h2" or "http" or "grpc")
+                {
+                    tls["alpn"] = new[] { "h2", "http/1.1" };
+                }
             }
             if (enableFragment && singBoxSecurity == "tls")
             {

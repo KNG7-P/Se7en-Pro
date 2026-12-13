@@ -71,7 +71,7 @@ jobs:
           }
           $version = $Matches[1]
           [xml]$xml = Get-Content 'Se7enPro/Se7enPro.csproj'
-          $declared = ($xml.Project.PropertyGroup | Where-Object { $_.Version }).Version
+          $declared = ($xml.Project.PropertyGroup | Where-Object { $_.Version -and -not $_.Condition } | Select-Object -First 1).Version
           if ($declared -ne $version) {
             Write-Host "Tag says $version but the csproj declares $declared." -ForegroundColor Red
             Write-Host 'Bump <Version>, <AssemblyVersion> and <FileVersion> to match.' -ForegroundColor Red

@@ -33,7 +33,6 @@ public sealed class ScrollBarPillGeometryConverter : IMultiValueConverter
                               : new Thickness(Inset, 0, Inset, track);
         }
 
-        
         double extent = range + Math.Max(viewport, 0);
         double slot = extent > 0 ? track * Math.Max(viewport, 0) / extent : track;
 

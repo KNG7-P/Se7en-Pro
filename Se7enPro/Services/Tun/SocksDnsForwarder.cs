@@ -258,7 +258,6 @@ internal sealed partial class SocksDnsForwarder : IDisposable
             catch (ObjectDisposedException) { return; }
             catch { continue; }
 
-            
             if (!_querySlots.Wait(0)) continue;
 
             _ = Task.Run(async () =>
@@ -282,7 +281,6 @@ internal sealed partial class SocksDnsForwarder : IDisposable
         }
         catch
         {
-            
             
         }
     }
@@ -324,6 +322,16 @@ internal sealed partial class SocksDnsForwarder : IDisposable
                 }
             }
 
+            if (parsed is { } blocked
+                && split is not null
+                && split.BlockedDomains.Count > 0
+                && blocked.Name is not null
+                && MatchDomain(blocked.Name, split.BlockedDomains) is not null)
+            {
+                Interlocked.Increment(ref _handled);
+                return BuildEmptyResponse(query, blocked.QuestionLength);
+            }
+
             if (parsed is { } q && split is not null && split.Domains.Count > 0)
             {
                 var matched = MatchDomain(q.Name, split.Domains);
@@ -334,16 +342,17 @@ internal sealed partial class SocksDnsForwarder : IDisposable
                 {
                     answer = BuildEmptyResponse(query, q.QuestionLength);
                 }
-                else if (useLocal && split.LocalDnsIp is not null)
+                else if (useLocal && (split.LocalDnsIp is not null || split.LocalDnsIps is { Count: > 0 }))
                 {
                     answer = await QueryLocalAsync(query, ct);
                     if (answer is null)
                     {
-                        Diag?.Invoke($"split dns: local resolver ({split.LocalDnsIp}) did not answer "
+                        var label = split.LocalDnsIp ?? string.Join(",", split.LocalDnsIps ?? Array.Empty<string>());
+                        Diag?.Invoke($"split dns: local resolver ({label}) did not answer "
                                      + $"'{q.Name}'; falling back to the tunnel path");
                         answer = await QueryUpstreamCoalescedAsync(query, cacheKey, ct);
                     }
-                    else if (split.ExcludeMode && matched is not null && !isAAAA)
+                    if (answer is not null && split.ExcludeMode && matched is not null && !isAAAA)
                     {
                         seen.AddRange(ExtractAnswerARecords(answer));
                         seenViaTunnel = false;
@@ -389,7 +398,6 @@ internal sealed partial class SocksDnsForwarder : IDisposable
                 var name = parsed?.Name ?? "";
                 foreach (var ip in seen)
                 {
-                    
                     
                     try { split.AddressSeen?.Invoke(ip, name, seenViaTunnel); } catch { }
                 }

@@ -204,8 +204,6 @@ public sealed class AppUpdateService : IAppUpdateService
                 "This release does not publish a SHA256SUMS file, so the update cannot be verified. Refusing to install it."));
         }
 
-        
-        
         try
         {
             UpdateIntegrity.EnsureTrustedUrl(release.AssetUrl, Loc.Of("Update download"));
@@ -216,7 +214,7 @@ public sealed class AppUpdateService : IAppUpdateService
             throw new AppUpdateException(ex.Message);
         }
 
-        var baseDir = Path.Combine(Path.GetTempPath(), "Se7enPro", "update");
+        var baseDir = Path.Combine(BuildIdentity.TempRoot, "update");
         string dir;
         try
         {
@@ -233,7 +231,7 @@ public sealed class AppUpdateService : IAppUpdateService
         }
         catch
         {
-            dir = Path.Combine(Path.GetTempPath(), "Se7enPro", "updates", Guid.NewGuid().ToString("N"));
+            dir = Path.Combine(BuildIdentity.TempRoot, "updates", Guid.NewGuid().ToString("N"));
             try
             {
                 if (!UpdateIntegrity.HardenStagingDirectory(dir))
@@ -242,9 +240,6 @@ public sealed class AppUpdateService : IAppUpdateService
             catch { Directory.CreateDirectory(dir); }
         }
 
-        
-        
-        
         var assetLeaf = Path.GetFileName(release.AssetName);
         if (string.IsNullOrWhiteSpace(assetLeaf) ||
             assetLeaf is "." or ".." ||
@@ -255,8 +250,6 @@ public sealed class AppUpdateService : IAppUpdateService
 
         var target = Path.Combine(dir, assetLeaf);
 
-        
-        
         string manifestText;
         using (var manifestReq = new HttpRequestMessage(HttpMethod.Get, release.ChecksumManifestUrl))
         using (var manifestRes = await _http.SendAsync(manifestReq, HttpCompletionOption.ResponseHeadersRead, ct))
@@ -286,9 +279,6 @@ public sealed class AppUpdateService : IAppUpdateService
             }
         }
 
-        
-        
-        
         if (res.Content.Headers.ContentLength is long declared && new FileInfo(target).Length != declared)
             throw new AppUpdateException(Loc.Of("The downloaded file is incomplete. Try again."));
 

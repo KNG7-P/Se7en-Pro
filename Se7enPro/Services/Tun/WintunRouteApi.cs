@@ -162,8 +162,6 @@ internal static class WintunRouteApi
     [DllImport("netioapi.dll")]
     private static extern uint ConvertInterfaceLuidToIndex(ref ulong interfaceLuid, out uint interfaceIndex);
 
-    
-
     public static NetworkInterface? FindAdapter(string name)
     {
         try
@@ -244,8 +242,6 @@ internal static class WintunRouteApi
         catch { }
         return 0;
     }
-
-    
 
         public static void SetAdapterIpAddress(int ifIndex, IPAddress ip, byte prefixLen, ulong interfaceLuid = 0)
     {
@@ -358,8 +354,6 @@ internal static class WintunRouteApi
 
     private const string TunInterfaceNameConst = "se7en_tun";
 
-    
-
     [StructLayout(LayoutKind.Sequential)]
     internal struct MibTcpRowOwnerPid
     {
@@ -441,11 +435,6 @@ internal static class WintunRouteApi
         GetExtendedTcpTable(IntPtr.Zero, ref bufferSize, true, 2, TcpTableClass.TcpTableOwnerPidAll, 0);
         if (bufferSize <= 0) return list;
 
-        
-        
-        
-        
-        
         const int errorInsufficientBuffer = 122;
         for (int attempt = 0; attempt < 4; attempt++)
         {
@@ -469,10 +458,6 @@ internal static class WintunRouteApi
 
                 int rowSize = Marshal.SizeOf<MibTcpRowOwnerPid>();
 
-                
-                
-                
-                
                 int usable = Math.Min(numEntries, Math.Max(0, (bufferSize - sizeof(int)) / rowSize));
 
                 for (int i = 0; i < usable; i++)
@@ -481,14 +466,6 @@ internal static class WintunRouteApi
                     var row = Marshal.PtrToStructure<MibTcpRowOwnerPid>(rowPtr);
                     if (row.RemoteAddr != 0 && row.OwningPid > 4)
                     {
-                        
-                        
-                        
-                        
-                        
-                        
-                        
-                        
                         
                         var ip = new IPAddress(BitConverter.GetBytes(row.RemoteAddr));
                         list.Add(new ActiveTcpConn(ip, (int)row.OwningPid, row));

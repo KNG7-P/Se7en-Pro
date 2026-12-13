@@ -67,7 +67,7 @@ public sealed class IdentityProvisioner
     public static string GetAetherWorkDirectory() =>
         Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Se7en",
+            BuildIdentity.AppFolderName,
             "aether");
 
     public record AetherIdentitiesStatus(
@@ -504,7 +504,6 @@ public sealed class IdentityProvisioner
             return (_shardEngine.SocksProxyPort, false);
         }
 
-        
         _logger.LogInformation("[Identity] Starting SHARD engine in background for identity registration...");
         progressCallback?.Invoke((20, "Starting SHARD core..."));
 
@@ -537,7 +536,6 @@ public sealed class IdentityProvisioner
             try { await _shardEngine.StopAsync(); } catch { }
         }
 
-        
         var v2Config = _v2rayEngine.ResolveActiveConfig();
         if (v2Config != null)
         {
@@ -744,7 +742,6 @@ public sealed class IdentityProvisioner
         await File.WriteAllTextAsync(temp, content, new UTF8Encoding(false), ct);
         File.Move(temp, target, overwrite: true);
     }
-
 
     private sealed record DeviceRegResult(
         string Id,

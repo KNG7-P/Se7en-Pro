@@ -47,22 +47,14 @@ public sealed partial class WintunTunManager
     {
         var s = _settings.Settings;
         var realIfaceName = FindRealDefaultInterfaceName();
-        List<string>? splitDomains = null;
-        List<(string CleanCidr, AddressFamily Family)>? splitIpCidrs = null;
-        List<string>? splitProcNames = null;
-        List<string>? splitProcPaths = null;
+        var plan = BuildSplitPlan();
 
-        if (s.SplitTunnelEnabled)
+        if (string.IsNullOrEmpty(realIfaceName) && plan.Enabled
+            && (plan.HasDirectRules || plan.DefaultCategory == SplitRuleCategory.Direct))
         {
-            SplitRules.ClassifySplitEntries(s, out splitDomains, out var rawCidrs, out splitProcNames, out splitProcPaths);
-            splitIpCidrs = new List<(string, AddressFamily)>(rawCidrs.Count);
-            foreach (var cidr in rawCidrs)
-            {
-                var clean = SanitizeRuleAtom(cidr);
-                var parsed = SplitRules.ParseIpCidr(clean);
-                if (parsed is not null)
-                    splitIpCidrs.Add((clean, parsed.Value.Addr.AddressFamily));
-            }
+
+            WriteDiag("split: no physical default interface — Bypass rules cannot bind a direct "
+                      + "outbound; the tunnel will not start with this profile");
         }
 
         return MihomoConfigBuilder.BuildYaml(
@@ -78,10 +70,7 @@ public sealed partial class WintunTunManager
             s,
             realIfaceName,
             EngineProcessNames.All,
-            splitDomains,
-            splitIpCidrs,
-            splitProcNames,
-            splitProcPaths);
+            plan);
     }
 
     private async Task<bool> StartTunAndWaitForReadyAsync(int socksPort, CancellationToken ct)
@@ -102,7 +91,7 @@ public sealed partial class WintunTunManager
 
             _workDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Se7en", workSubDir);
+                BuildIdentity.AppFolderName, workSubDir);
             Directory.CreateDirectory(_workDir);
             CleanupLegacyTunWorkDirs();
             try { RecoverStaleRoutes(_logger); } catch { }
@@ -110,7 +99,7 @@ public sealed partial class WintunTunManager
 
             var diagDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Se7en", "logs");
+                BuildIdentity.AppFolderName, "logs");
             Directory.CreateDirectory(diagDir);
             _logPath = Path.Combine(diagDir, logFileName);
             OpenSessionLog();
@@ -258,7 +247,6 @@ public sealed partial class WintunTunManager
                 return false;
             }
 
-            
             var nic = WintunRouteApi.FindAdapter(TunInterfaceName);
             if (nic is null)
             {
@@ -288,20 +276,40 @@ public sealed partial class WintunTunManager
             var ifIndex = (int)resolvedIndex;
             WriteDiag($"adapter identity: ifIndex={resolvedIndex} luid={adapterLuid}");
 
-            Exception? addressError = null;
-            for (var attempt = 0; attempt < 8; attempt++)
+            var hasTunIp = false;
+            if (string.Equals(tunMethod, "mihomo", StringComparison.Ordinal))
             {
                 try
                 {
-                    WintunRouteApi.SetAdapterIpAddress(ifIndex, TunAddressV4, TunPrefixV4, adapterLuid);
-                    addressError = null;
-                    break;
+                    foreach (var ua in nic.GetIPProperties().UnicastAddresses)
+                    {
+                        if (Equals(ua.Address, TunAddressV4))
+                        {
+                            hasTunIp = true;
+                            break;
+                        }
+                    }
                 }
-                catch (Exception ex)
+                catch { }
+            }
+
+            Exception? addressError = null;
+            if (!hasTunIp)
+            {
+                for (var attempt = 0; attempt < 8; attempt++)
                 {
-                    addressError = ex;
-                    try { await Task.Delay(200, ct); }
-                    catch (OperationCanceledException) { return false; }
+                    try
+                    {
+                        WintunRouteApi.SetAdapterIpAddress(ifIndex, TunAddressV4, TunPrefixV4, adapterLuid);
+                        addressError = null;
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        addressError = ex;
+                        try { await Task.Delay(200, ct); }
+                        catch (OperationCanceledException) { return false; }
+                    }
                 }
             }
             if (addressError is not null)
@@ -336,18 +344,6 @@ public sealed partial class WintunTunManager
                 WriteDiag($"metric/mtu setup non-fatal notice: {ex.Message}");
             }
 
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
             var dnsPolicy = new DnsResolverPolicy(_logger);
             var dnsPlan = dnsPolicy.Build(_settings.Settings, hasV6Address: _v6Enabled);
             var relayTargets = DnsResolverPolicy.RelayTargets(dnsPlan);
@@ -411,8 +407,6 @@ public sealed partial class WintunTunManager
                 lock (_routeLock)
                 {
                     
-                    
-                    
                     if (ct.IsCancellationRequested)
                     {
                         forwarder.Stop();
@@ -436,7 +430,6 @@ public sealed partial class WintunTunManager
                 await ApplyRoutesAsync(ifIndex, ct);
                 ct.ThrowIfCancellationRequested();
 
-                
                 var refresherCts = new CancellationTokenSource();
                 var processSplitCts = new CancellationTokenSource();
                 Task? refresherTask = null;
@@ -456,9 +449,6 @@ public sealed partial class WintunTunManager
                 }
                 SweepProcessConnectionsNow();
 
-                
-                
-                
                 SuppressSystemProxy();
 
                 try { _dnsLeakProtector.Arm(); } catch { }
@@ -469,7 +459,6 @@ public sealed partial class WintunTunManager
             }
             catch (OperationCanceledException)
             {
-                
                 
                 lock (_routeLock)
                 {

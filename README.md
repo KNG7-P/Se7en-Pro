@@ -7,10 +7,10 @@
 **Modern WPF Multi-Protocol Windows Client & Anti-Censorship Suite**
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20(x86%20%7C%20x64)-blue.svg?style=flat-square)](https://microsoft.com/windows)
-[![Framework](https://img.shields.io/badge/Framework-WPF%20%7C%20.NET%208.0-purple.svg?style=flat-square)](https://dotnet.microsoft.com/)
+[![Framework](https://img.shields.io/badge/Framework-WPF%20%7C%20.NET%2010.0-purple.svg?style=flat-square)](https://dotnet.microsoft.com/)
 [![UI](https://img.shields.io/badge/UI-Material%20Design%203-informational.svg?style=flat-square)](https://github.com/MaterialDesignInXAML/MaterialDesignInXamlToolkit)
 [![Release](https://img.shields.io/badge/Release-Passing-brightgreen.svg?style=flat-square)](https://github.com/KNG7-P/Se7en-Pro/actions/workflows/release.yml)
-[![Version](https://img.shields.io/badge/Version-v1.0.8-orange.svg?style=flat-square)](https://github.com/KNG7-P/Se7en-Pro/releases)
+[![Version](https://img.shields.io/badge/Version-v1.0.9-orange.svg?style=flat-square)](https://github.com/KNG7-P/Se7en-Pro/releases)
 [![License](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](LICENSE)
 
 [🇬🇧 English](#-english) | [🇮🇷 فارسی](#-فارسی) | [🇷🇺 Русский](#-русский) | [🇨🇳 中文](#-中文)
@@ -24,10 +24,10 @@
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
 │                              Se7enPro.exe                              │
-│         Single-Process Native WPF (.NET 8) · Material Design 3         │
+│         Single-Process Native WPF (.NET 10) · Material Design 3        │
 │               MVVM · Telemetry · Routing · Responsive Tray             │
 ├───────────────────┬───────────────────┬────────────────┬───────────────┤
-│   Aether (2.4.0)  │  Foxy · Lantern   │  Psiphon · Tor │     SHARD     │
+│   Aether (2.5.0)  │  Foxy · Lantern   │  Psiphon · Tor │     SHARD     │
 │  (MASQUE HTTP/3 / │      · Veep       │  (TunnelCore / │ (TLS Frag /   │
 │  WireGuard Warp)  │  (H2 · Built-in)  │   Lyrebird PT) │  MTU Scanner) │
 ├───────────────────┴───────────────────┴────────────────┴───────────────┤
@@ -44,11 +44,11 @@
 ## 🇬🇧 English
 
 ### 📌 About The Project
-**Se7en Pro** is an open-source, next-generation Windows anti-censorship orchestrator and multi-protocol VPN suite built on a modern, high-performance **single-process native WPF (.NET 8)** architecture featuring **Material Design 3**.
+**Se7en Pro** is an open-source, next-generation Windows anti-censorship orchestrator and multi-protocol VPN suite built on a modern, high-performance **single-process native WPF (.NET 10)** architecture featuring **Material Design 3**.
 
 Engineered for extreme performance, security, and resilience, Se7en Pro features near-instant startup via **ReadyToRun (PGO)** pre-compilation, fluid 60fps animations, and minimal memory footprint.
 
-Se7en Pro unifies state-of-the-art circumvention protocols — WireGuard Warp & Aether (v2.4.0 MASQUE HTTP/3 QUIC & HTTP/2), Foxy (Firefox VPN HTTP/2), Lantern, Veep, TLS ClientHello packet shredding (SHARD), Psiphon Network with CDN fronting, Tor Onion mesh with pluggable transports, and Xray/Sing-box chained multi-hop transports — into an intuitive, transparent desktop client.
+Se7en Pro unifies state-of-the-art circumvention protocols — WireGuard Warp & Aether (v2.5.0 MASQUE HTTP/3 QUIC & HTTP/2), Foxy (Firefox VPN HTTP/2), Lantern, Veep, TLS ClientHello packet shredding (SHARD), Psiphon Network with CDN fronting, Tor Onion mesh with pluggable transports, and standalone/chained Xray & Sing-box transports — into an intuitive, transparent desktop client.
 
 The repository follows strict security decoupling: **no private credentials, server lists, or sponsor keys are stored in source code or Git history**. Build secrets are injected securely via GitHub Actions Secrets using AES-256-GCM encryption, allowing forks and public checkouts to build cleanly with safe placeholders.
 
@@ -57,7 +57,7 @@ The repository follows strict security decoupling: **no private credentials, ser
 ### ✨ Core Features & Supported Protocols
 
 #### 🌐 1. Supported Protocols & Multi-Engine Hub
-* **WireGuard Warp & Aether Core (v2.4.0)**: High-speed kernel-level WireGuard Warp (primary protocol) alongside advanced MASQUE transport supporting HTTP/3 (QUIC over UDP) and HTTP/2 (TCP) with automatic fallback, Warp-on-Warp chaining, standalone WARP key acquisition through any active app protocol, and live MTU scanning/tuning.
+* **WireGuard Warp & Aether Core (v2.5.0)**: High-speed kernel-level WireGuard Warp (primary protocol) alongside advanced MASQUE transport supporting HTTP/3 (QUIC over UDP, `handshake-via`), HTTP/2 (TCP), gool NAT64 exit selection, multi-SNI presets & auto-scanner, Warp-on-Warp chaining, standalone WARP key acquisition through any active app protocol, and live MTU scanning/tuning.
 * **Foxy (Firefox VPN HTTP/2)**: Fastly MASQUE HTTP/2 tunnel with HelloSplit TLS bypass, multi-account management with automatic quota failover, and direct in-app sign-in without requiring a separate VPN.
 * **Lantern & Veep**: Built-in Lantern and Veep protocol engines with automated server health selection and resilient failover.
 * **SHARD Engine**: Advanced TLS ClientHello fragmentation and IP-level packet shredding to defeat Deep Packet Inspection (DPI), with automatic latency-based node discovery and MTU configuration/scanner.
@@ -71,21 +71,22 @@ The repository follows strict security decoupling: **no private credentials, ser
 
 #### ⚡ 2. High-Performance Multi-Core Wintun TUN & Routing
 * **Multi-Core TUN Routing**: Seamless system-wide capture using `wintun.dll` powered by **`Zeptun`**, **`Mihomo`**, or **`tun2socks`** with zero DNS leaks.
-* **Application Split Tunneling**: Route only specific applications or bypass selected Windows software directly.
-* **Domain-Based Split Routing**: Real-time split-aware DNS interception for custom whitelist and blacklist rules.
+* **Profile-Based Split Tunneling**: Every profile owns three fully independent lists — **Bypass** (direct), **Through Tunnel** (proxy) and **Block** (no network) — plus a default outbound for everything unmatched. Apps, domains and IP ranges are assigned to exactly one mode; moving one is always an explicit remove-and-add, so nothing is ever dragged between modes. Switching profiles switches the whole routing set.
+* **Enforced per Mode**: Through Tunnel is owned by the TUN catch-all, Bypass cancels the redirect (or is route-pinned when WFP redirect is unavailable), and Block is dropped at the WFP connect **and datagram** layers so an open UDP socket cannot keep talking. mihomo TUN mode emits the same three lists as native process/domain/IP rules.
 * **Kill Switch & Route Isolation**: Prevents IP leakage upon unexpected connection termination.
 * **LAN Sharing**: Optional local network proxy sharing with customizable authentication.
 
 #### 🎨 3. Modern Material Design 3 Interface & Performance
 * **Single-Process WPF Client**: Fluid 60fps animations, optimized hot paths, zero overhead.
 * **ReadyToRun Startup Acceleration**: Eliminates startup delays with ahead-of-time IL-to-native compilation.
-* **Multi-Language Support**: Fully localized in **English**, **Russian (Русский)**, and **Chinese (中文)**.
+* **Multi-Language Support**: Fully localized in **English**, **Persian (فارسی)** with Vazirmatn font & full RTL layout, **Russian (Русский)**, and **Chinese (中文)**.
 * **Live Telemetry & Logs**: Real-time throughput graphs, round-trip latency, session counters, and searchable categorized log console.
 
 ---
 
 ### 💡 Acknowledgements & Credits
 
+* **Profile-Based Split Tunneling**: The profile-based split tunnel architecture (PR #58) is credited to **[ddanialb](https://github.com/ddanialb)**.
 * **Chained Tunneling & SHARD Methods**: The chained transport architecture (*Psiphon/Tor over WARP*) and the **SHARD fragmentation method** are inspired by and credited to the Android [MSN-GUARD](https://github.com/mbm110/MSN-GUARD) project by **[mbm110](https://github.com/mbm110)**.
 * **Core Upstreams**:
   - [Psiphon-Labs/psiphon-tunnel-core](https://github.com/Psiphon-Labs/psiphon-tunnel-core)
@@ -109,7 +110,7 @@ The repository is safe to fork and publish. To inject private Psiphon network cr
 
 **Requirements**:
 * Windows 10 / 11 (x86 / x64)
-* [.NET SDK 8.0](https://dotnet.microsoft.com/download/dotnet/8.0)
+* [.NET SDK 10.0](https://dotnet.microsoft.com/download/dotnet/10.0)
 * Inno Setup 6 (optional, for installer builds)
 
 ```powershell
@@ -143,7 +144,7 @@ The **source code** in this repository is licensed under the [MIT License](LICEN
 ## 🇮🇷 فارسی
 
 ### 📌 درباره پروژه
-**سون پرو (Se7en Pro)** یک نرم‌افزار متن‌باز، نوین و بسیار قدرتمند برای عبور از سانسور اینترنت و مدیریت اتصالات در سیستم‌عامل ویندوز است که بر پایه معماری بهینه‌شده **تک‌پروسس بومی WPF (.NET 8)** و طراحی مدرن **Material Design 3** پیاده‌سازی شده است.
+**سون پرو (Se7en Pro)** یک نرم‌افزار متن‌باز، نوین و بسیار قدرتمند برای عبور از سانسور اینترنت و مدیریت اتصالات در سیستم‌عامل ویندوز است که بر پایه معماری بهینه‌شده **تک‌پروسس بومی WPF (.NET 10)** و طراحی مدرن **Material Design 3** پیاده‌سازی شده است.
 
 این نرم‌افزار با بهره‌گیری از تکنولوژی پیش‌کامپایل **ReadyToRun (PGO)**، شروع سریع و مصرف بهینه حافظه رم و پردازنده، تجربه‌ای روان و پایدار ارائه می‌دهد.
 
@@ -154,7 +155,7 @@ The **source code** in this repository is licensed under the [MIT License](LICEN
 ### ✨ قابلیت‌های کلیدی و معماری پروژه
 
 #### 🌐 ۱. پشتیبانی از پروتکل‌ها و هسته‌های ارتباطی
-* **پروتکل WireGuard Warp و هسته Aether (نسخه 2.4.0)**: اتصال پرسرعت و پایدار در سطح کرنل سیستم‌عامل همراه با پشتیبانی پیشرفته از **MASQUE** بر بستر HTTP/3 (QUIC over UDP) و HTTP/2 (TCP)، سوییچ خودکار، Warp-on-Warp، دریافت مستقل کلید WARP از طریق پروتکل‌های فعال برنامه و تنظیم/اسکنر زنده MTU.
+* **پروتکل WireGuard Warp و هسته Aether (نسخه 2.5.0)**: اتصال پرسرعت و پایدار در سطح کرنل سیستم‌عامل همراه با پشتیبانی پیشرفته از **MASQUE** بر بستر HTTP/3 (QUIC over UDP و `handshake-via`) و HTTP/2 (TCP)، انتخاب خروجی gool NAT64، پیش‌تنظیمات و اسکنر خودکار چند-SNI، Warp-on-Warp، دریافت مستقل کلید WARP از طریق پروتکل‌های فعال برنامه و تنظیم/اسکنر زنده MTU.
 * **متد Foxy (Firefox VPN HTTP/2)**: تانل Fastly MASQUE HTTP/2 همراه با بایپس TLS به‌کمک HelloSplit، مدیریت چنداکانت با سوییچ خودکار سهمیه و ورود مستقیم درون‌برنامه‌ای بدون نیاز به VPN جداگانه.
 * **متدهای Lantern و Veep**: موتورهای داخلی Lantern و Veep با انتخاب خودکار سرورهای سالم و پایداری بالا.
 * **پروتکل قدرتمند SHARD**: فرگمنت پیشرفته بسته‌های TLS ClientHello و تکه‌تکه‌کردن ترافیک برای دورزدن فیلترینگ عمیق (DPI) همراه با اسکنر خودکار نزدیک‌ترین آی‌پی‌های لبه و تنظیم/اسکنر MTU.
@@ -174,13 +175,14 @@ The **source code** in this repository is licensed under the [MIT License](LICEN
 #### 🎨 ۳. رابط کاربری مدرن Material Design 3 و عملکرد
 * **کلاینت بومی و سبک**: انیمیشن‌های روان، مصرف بهینه و سرعت پاسخ‌دهی بالا.
 * **استارتاپ سریع**: بهینه‌سازی بارگذاری اولیه با کامپایل Native از طریق PublishReadyToRun.
-* **پشتیبانی از ۳ زبان در برنامه**: ترجمه کامل به زبان‌های **انگلیسی**، **روسی (Русский)** و **چینی (中文)**.
+* **پشتیبانی از ۴ زبان در برنامه**: ترجمه کامل به زبان‌های **انگلیسی**، **فارسی** (با فونت وزیرمتن و پشتیبانی کامل RTL)، **روسی (Русский)** و **چینی (中文)**.
 * **کنسول لاگ زنده و تله‌متری**: مانیتورینگ زنده سرعت ارسال/دریافت، پینگ، آمار داده‌های مصرفی و ترمینال لاگ دسته‌بندی‌شده.
 
 ---
 
 ### 💡 قدردانی و کردیت‌ها (Credits)
 
+* **اسپلیت تانلینگ پروفایل‌محور**: معماری اسپلیت تانل پروفایل‌محور (PR #58) با قدردانی از **[ddanialb](https://github.com/ddanialb)**.
 * **ایده و متد اتصال زنجیره‌ای و متد SHARD**: ایده اتصالات زنجیره‌ای (*سایفون/تور روی وارپ*) و همچنین **متد فرگمنت SHARD** برگرفته و الهام‌گرفته‌شده از پروژه اندرویدی ارزشمند [MSN-GUARD](https://github.com/mbm110/MSN-GUARD) توسعه‌داده‌شده توسط **[mbm110](https://github.com/mbm110)** است.
 * **پروژه‌های مبدأ**: Psiphon-Labs، The Tor Project، Wintun، [Zeptun](https://github.com/Noisemux/zeptun)، Mihomo، Xray-core، Sing-box و MaterialDesignInXaml.
 
@@ -190,7 +192,7 @@ The **source code** in this repository is licensed under the [MIT License](LICEN
 
 **پیش‌نیازها**:
 * ویندوز 10 یا 11 (نسخه‌های 32 و 64 بیتی)
-* [.NET SDK 8.0](https://dotnet.microsoft.com/download/dotnet/8.0)
+* [.NET SDK 10.0](https://dotnet.microsoft.com/download/dotnet/10.0)
 * Inno Setup 6 (اختیاری، جهت ساخت فایل‌های Setup)
 
 ```powershell
@@ -212,7 +214,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\build-all.ps1 -Arch all -AllVar
 ## 🇷🇺 Русский
 
 ### 📌 О проекте
-**Se7en Pro** — это современный инструмент с открытым исходным кодом для обхода интернет-цензуры и универсальный VPN-клиент для Windows на базе нативной **однопроцессной архитектуры WPF (.NET 8)** с дизайном **Material Design 3**.
+**Se7en Pro** — это современный инструмент с открытым исходным кодом для обхода интернет-цензуры и универсальный VPN-клиент для Windows на базе нативной **однопроцессной архитектуры WPF (.NET 10)** с дизайном **Material Design 3**.
 
 Приложение спроектировано для обеспечения максимальной скорости, безопасности и стабильности, обладает быстрым запуском за счет предварительной компиляции **ReadyToRun (PGO)** и минимальным потреблением системных ресурсов.
 
@@ -225,7 +227,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\build-all.ps1 -Arch all -AllVar
 ### ✨ Ключевые возможности и протоколы
 
 #### 🌐 1. Многопротокольный хаб
-* **WireGuard Warp и ядро Aether (v2.4.0)**: Высокоскоростной протокол на уровне ядра ОС, поддержка MASQUE (HTTP/3 QUIC over UDP и HTTP/2 TCP) с автоматическим откатом, цепочки Warp-on-Warp, автономное получение ключей WARP через активные протоколы приложения и сканер/настройка MTU.
+* **WireGuard Warp и ядро Aether (v2.5.0)**: Высокоскоростной протокол на уровне ядра ОС, поддержка MASQUE (HTTP/3 QUIC over UDP, `handshake-via` и HTTP/2 TCP), выбор выхода gool NAT64, пресеты и автосканер multi-SNI, цепочки Warp-on-Warp, автономное получение ключей WARP через активные протоколы приложения и сканер/настройка MTU.
 * **Foxy (Firefox VPN HTTP/2)**: Туннель Fastly MASQUE HTTP/2 с обходом TLS через HelloSplit, поддержкой нескольких аккаунтов с автопереключением квот и прямым входом внутри приложения без отдельного VPN.
 * **Lantern и Veep**: Встроенные движки протоколов Lantern и Veep с автоматическим выбором рабочих серверов.
 * **Движок SHARD**: Фрагментация пакетов TLS ClientHello и разделение TCP-потоков для обхода DPI, а также настройка и сканирование MTU.
@@ -236,13 +238,14 @@ powershell -ExecutionPolicy Bypass -File .\tools\build-all.ps1 -Arch all -AllVar
 
 #### ⚡ 2. Высокопроизводительный Wintun TUN (Multi-Core)
 * **Захват трафика на уровне ядра**: Полная изоляция через `wintun.dll` с выбором движка (**`Zeptun`**, **`Mihomo`** или **`tun2socks`**) без утечек DNS.
-* **Раздельное туннелирование**: Маршрутизация по приложениям или по доменным именам (Split Tunneling).
+* **Раздельное туннелирование по профилям**: В каждом профиле три независимых списка — **в обход** (напрямую), **через туннель** (прокси) и **блокировка** (без сети) — плюс маршрут по умолчанию для остального трафика. Приложения, домены и IP-диапазоны принадлежат ровно одному режиму; перенос — это всегда явное удаление и добавление, поэтому правила не перетаскиваются между режимами.
 * **Kill Switch и LAN**: Мгновенная блокировка утечки IP при сбое и возможность раздачи прокси в локальную сеть.
 
 ---
 
 ### 💡 Благодарности и источники
 
+* **Профильное раздельное туннелирование**: Архитектура профильного Split Tunneling (PR #58) реализована при участии **[ddanialb](https://github.com/ddanialb)**.
 * **Архитектура цепочек и метод SHARD**: Архитектура цепочек туннелей (*Psiphon/Tor поверх WARP*), а также **метод фрагментации SHARD** вдохновлены и заимствованы из проекта для Android [MSN-GUARD](https://github.com/mbm110/MSN-GUARD) разработчика **[mbm110](https://github.com/mbm110)**.
 * **Исходные проекты**: Psiphon-Labs, The Tor Project, Wintun, [Zeptun](https://github.com/Noisemux/zeptun), Mihomo, Xray-core, Sing-box и сообщество MaterialDesignInXaml.
 
@@ -263,7 +266,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\build-all.ps1 -Arch all -AllVar
 ## 🇨🇳 中文
 
 ### 📌 项目简介
-**Se7en Pro** 是一款现代、开源且强大的 Windows 桌面多协议抗封锁工具与全能 VPN 客户端，基于高性能 **原生单进程 WPF (.NET 8)** 架构与现代 **Material Design 3** 风格开发。
+**Se7en Pro** 是一款现代、开源且强大的 Windows 桌面多协议抗封锁工具与全能 VPN 客户端，基于高性能 **原生单进程 WPF (.NET 10)** 架构与现代 **Material Design 3** 风格开发。
 
 软件具备出色的运行效率、安全性与抗审查韧性，借助 **ReadyToRun (PGO)** 预编译技术实现毫秒级快速启动，界面帧率平稳流畅，内存占用极低。
 
@@ -276,7 +279,7 @@ Se7en Pro 集成了多项尖端网络抗封锁协议：包括 **WireGuard Warp �
 ### ✨ 核心特性与支持协议
 
 #### 🌐 1. 多协议引擎中心
-* **WireGuard Warp 与 Aether 核心 (v2.4.0)**：内核级虚拟网卡转发，支持 MASQUE 协议（HTTP/3 基于 UDP 的 QUIC 及 HTTP/2 TCP 传输）、自动回退、Warp-on-Warp 嵌套、通过任意已连接协议独立获取 WARP 密钥以及实时 MTU 扫描与调优。
+* **WireGuard Warp 与 Aether 核心 (v2.5.0)**：内核级虚拟网卡转发，支持 MASQUE 协议（HTTP/3 基于 UDP 的 QUIC、`handshake-via` 及 HTTP/2 TCP 传输）、gool NAT64 出口选择、多 SNI 预设与自动扫描、Warp-on-Warp 嵌套、通过任意已连接协议独立获取 WARP 密钥以及实时 MTU 扫描与调优。
 * **Foxy (Firefox VPN HTTP/2)**：基于 Fastly MASQUE HTTP/2 的隧道，内置 HelloSplit TLS 绕过、多账号配额自动切换以及应用内直接登录（无需额外 VPN）。
 * **Lantern 与 Veep**：内置 Lantern 与 Veep 协议引擎，支持节点健康检测与自动优选。
 * **SHARD 协议引擎**：先进的 TLS ClientHello 深度分片与报文碎化技术，有效规避 DPI 深度包检测，并支持 MTU 配置与扫描。
@@ -287,13 +290,14 @@ Se7en Pro 集成了多项尖端网络抗封锁协议：包括 **WireGuard Warp �
 
 #### ⚡ 2. 高性能多内核 Wintun TUN 驱动与分流
 * **多内核接管网络**：通过 `wintun.dll` 搭配 **`Zeptun`**、**`Mihomo`** 或 **`tun2socks`** 内核实现全系统零 DNS 泄漏代理。
-* **应用级与域名级分流 (Split Tunneling)**：按需指定软件或域名走直连/代理。
+* **基于配置的分流 (Split Tunneling)**：每个配置包含三个完全独立的列表——**绕过**（直连）、**走隧道**（代理）、**阻断**（无网络），以及其余流量的默认出口。应用、域名与 IP 段只属于一个模式；移动规则始终是显式删除再添加，因此规则不会在模式之间被拖动。
 * **Kill Switch 与局域网共享**：断网自动阻断流量防止 IP 泄漏，支持将节点共享至局域网（LAN）。
 
 ---
 
 ### 💡 开源鸣谢与致谢 (Credits)
 
+* **基于配置文件的分流隧道**：基于配置文件的应用/域名分流架构（PR #58）鸣谢 **[ddanialb](https://github.com/ddanialb)**。
 * **链式代理架构与 SHARD 分片方法**：链式代理架构 (*Psiphon/Tor over WARP*) 以及 **SHARD TLS 分片方法** 的设计思路源自 **[mbm110](https://github.com/mbm110)** 开发的 Android 开源项目 [MSN-GUARD](https://github.com/mbm110/MSN-GUARD)。
 * **上游开源项目**：Psiphon-Labs、The Tor Project、Wintun、[Zeptun](https://github.com/Noisemux/zeptun)、Mihomo、Xray-core、Sing-box 以及 MaterialDesignInXaml 社区。
 

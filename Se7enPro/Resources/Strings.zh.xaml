@@ -363,10 +363,10 @@
     <sys:String x:Key="Loc_fixedInboundPorts">固定入站代理端口</sys:String>
     <sys:String x:Key="Loc_Foundedge0validating">找到边缘节点 {0}，正在校验...</sys:String>
     <sys:String x:Key="Loc_foxyAccountsTitle">Mozilla 账户</sys:String>
-    <sys:String x:Key="Loc_foxyAccountsSubtitle">每个账户每月包含 50 GB 免费流量</sys:String>
+    <sys:String x:Key="Loc_foxyAccountsSubtitle">登录 Mozilla 账户即可通过 Firefox VPN 网络连接</sys:String>
     <sys:String x:Key="Loc_foxyAddAccount">添加账户</sys:String>
     <sys:String x:Key="Loc_foxyEmptyTitle">尚无 Firefox 账户</sys:String>
-    <sys:String x:Key="Loc_foxyEmptyBody">添加 Mozilla 账户，即可通过 Firefox VPN 网络获得每月 50 GB 免费流量。</sys:String>
+    <sys:String x:Key="Loc_foxyEmptyBody">添加 Mozilla 账户，即可通过 Firefox VPN 网络连接。</sys:String>
     <sys:String x:Key="Loc_foxyActive">当前</sys:String>
     <sys:String x:Key="Loc_foxyMakeActive">使用此账户</sys:String>
     <sys:String x:Key="Loc_foxyRefreshQuota">刷新配额</sys:String>
@@ -1015,6 +1015,14 @@
     <sys:String x:Key="Loc_v2rayShortId">Short ID (sid)</sys:String>
     <sys:String x:Key="Loc_v2rayShortIdHint">例如：0123456789abcdef</sys:String>
     <sys:String x:Key="Loc_v2raySingBoxActive">Sing-Box 已激活</sys:String>
+    <sys:String x:Key="Loc_singboxRouteDns">通过 Sing-Box 路由 DNS</sys:String>
+    <sys:String x:Key="Loc_singboxMuxDesc">通过 Sing-Box 出站复用多个 TCP 连接流</sys:String>
+    <sys:String x:Key="Loc_singboxMuxProtocolLabel">Mux 协议</sys:String>
+    <sys:String x:Key="Loc_singboxMuxPaddingLabel">TLS/Mux 填充</sys:String>
+    <sys:String x:Key="Loc_singboxFragmentLabel">Sing-Box TLS 分片</sys:String>
+    <sys:String x:Key="Loc_singboxFragmentDesc">拆分 TLS ClientHello 数据包（仅 TLS 模式；REALITY 模式自动跳过）</sys:String>
+    <sys:String x:Key="Loc_singboxFragmentFallbackDelayLabel">分片回退延迟</sys:String>
+    <sys:String x:Key="Loc_singboxNoteXhttpAuto">XHTTP / SplitHTTP 配置在启动时会自动切换至 Xray 核心。</sys:String>
     <sys:String x:Key="Loc_v2raySni">SNI 伪装域名</sys:String>
     <sys:String x:Key="Loc_v2raySniHint">例如：speed.cloudflare.com 或 example.com</sys:String>
     <sys:String x:Key="Loc_v2rayTestAllLatency">全部节点测速</sys:String>
@@ -1220,5 +1228,29 @@
     <sys:String x:Key="Loc_foxyProxyChainedDisabledWarning">Foxy 上游代理仅适用于纯 Foxy 模式，在 Foxy over WARP / Foxy over V2Ray 模式下已禁用。</sys:String>
     <sys:String x:Key="Loc_upstreamProxyEnableDescFoxy">通过中间 SOCKS5 或 HTTP 代理连接纯 Foxy 隧道</sys:String>
     <sys:String x:Key="Loc_configListRemoveTimedOut">移除超时配置</sys:String>
+
+    <!-- Split Tunnel -->
+    <sys:String x:Key="Loc_Delete">删除</sys:String>
+    <sys:String x:Key="Loc_Rename">重命名</sys:String>
+    <sys:String x:Key="Loc_splitAddToMode">添加到该模式</sys:String>
+    <sys:String x:Key="Loc_splitApplications">应用程序</sys:String>
+    <sys:String x:Key="Loc_splitBlock">阻止</sys:String>
+    <sys:String x:Key="Loc_splitBypass">直连</sys:String>
+    <sys:String x:Key="Loc_splitDefaultOutbound">默认出口</sys:String>
+    <sys:String x:Key="Loc_splitDomain">域名</sys:String>
+    <sys:String x:Key="Loc_splitIpCidrShort">IP</sys:String>
+    <sys:String x:Key="Loc_splitModeEmpty">这里还没有内容</sys:String>
+    <sys:String x:Key="Loc_splitMoveNext">移到下一个模式</sys:String>
+    <sys:String x:Key="Loc_splitProcess">进程</sys:String>
+    <sys:String x:Key="Loc_splitProfileCreate">创建配置</sys:String>
+    <sys:String x:Key="Loc_splitProfileNew">新配置名称</sys:String>
+    <sys:String x:Key="Loc_splitRefresh">刷新</sys:String>
+    <sys:String x:Key="Loc_splitRemoveAssignment">从该配置中移除</sys:String>
+    <sys:String x:Key="Loc_splitThroughTunnel">代理</sys:String>
+    <sys:String x:Key="Loc_ApplyNewRouting">应用新路由？</sys:String>
+    <sys:String x:Key="Loc_ApplyNewRoutingBody">切换到“{0}”并重新连接以使新路由生效？
+
+隧道会短暂中断。</sys:String>
+    <sys:String x:Key="Loc_Thisprofileisfull">此配置文件已满。</sys:String>
 </ResourceDictionary>
 

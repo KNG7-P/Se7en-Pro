@@ -1,14 +1,18 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Se7enPro.Models;
 
@@ -24,6 +28,7 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
 
     private readonly ILogger<FoxyEngine> _logger;
     private readonly ISettingsService _settings;
+    private readonly IServiceProvider? _services;
     private readonly FxaClient _fxa;
 
     private GuardianClient? _guardian;
@@ -58,10 +63,11 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
 
     private FoxyH2Session? PrimarySession => Volatile.Read(ref _sessions[0]);
 
-    public FoxyEngine(ILogger<FoxyEngine> logger, ISettingsService settings)
+    public FoxyEngine(ILogger<FoxyEngine> logger, ISettingsService settings, IServiceProvider? services = null)
     {
         _logger = logger;
         _settings = settings;
+        _services = services;
         _fxa = new FxaClient(logger, CustomProxyProvider);
     }
 
@@ -179,8 +185,15 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
         return null;
     }
 
+    private void ApplyCurrentAntiCensorshipSettings()
+    {
+        var s = _settings.Settings;
+        FoxyNetwork.ApplyAntiCensorshipSettings(s.FirefoxHelloSplitMode, s.FirefoxIpVersion, s.FirefoxCustomEdge);
+    }
+
     public async Task RefreshServerListAsync(CancellationToken ct = default)
     {
+        ApplyCurrentAntiCensorshipSettings();
         try
         {
             await Guardian.FetchCountriesAsync(ct).ConfigureAwait(false);
@@ -221,8 +234,11 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
     private async Task StartCoreAsync(CancellationToken ct, int attempt)
     {
         SetProgress(10, "Initializing Firefox VPN...");
+        ApplyCurrentAntiCensorshipSettings();
         try
         {
+            await MaybeAutoScanMtuAsync(ct).ConfigureAwait(false);
+
             var account = ResolveActiveAccount();
             if (account is null)
             {
@@ -233,7 +249,7 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
             }
 
             SetProgress(30, "Signing in to Firefox Accounts (" + account.Email + ")...");
-            var pass = await EnsureProxyPassWithFailoverAsync(account, ct).ConfigureAwait(false);
+            var pass = await EnsureProxyPassWithFailoverAsync(account, ct, allowCachedPass: true).ConfigureAwait(false);
             if (pass is null)
             {
                 Log("Could not obtain a proxy pass from Mozilla Guardian.");
@@ -242,7 +258,7 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
             }
 
             SetProgress(50, "Resolving edge server...");
-            var countries = await Guardian.FetchCountriesAsync(ct).ConfigureAwait(false);
+            var countries = await FetchCountriesBoundedAsync(ct).ConfigureAwait(false);
             var candidates = GuardianClient.GetCandidates(countries,
                 _settings.Settings.FirefoxServerCountry, _settings.Settings.FirefoxServerCity);
             if (candidates.Count == 0)
@@ -496,7 +512,10 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
                         "Connecting to Fastly edge (" + candidate.Host + ")...");
                 Log($"Trying Firefox VPN edge {i + 1}/{attempts}: {candidate.Authority} ({candidate.CountryName})");
 
-                var edge = new FoxyH2Session(candidate.Host, candidate.Port, ResolveUpstreamProxy(), _logger, avoidAddress);
+                ApplyCurrentAntiCensorshipSettings();
+                var s = _settings.Settings;
+                var edge = new FoxyH2Session(candidate.Host, candidate.Port, ResolveUpstreamProxy(), _logger,
+                    avoidAddress, s.FirefoxHelloSplitMode, s.FirefoxIpVersion, s.FirefoxCustomEdge);
                 await edge.ConnectAsync(ct).ConfigureAwait(false);
                 session = edge;
                 chosen = candidate;
@@ -521,7 +540,9 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
             try
             {
                 Log("Location edges failed; trying the global anycast edge p.m1.fastly-masque.net:2499...");
-                var edge = new FoxyH2Session("p.m1.fastly-masque.net", 2499, ResolveUpstreamProxy(), _logger, avoidAddress);
+                var s = _settings.Settings;
+                var edge = new FoxyH2Session("p.m1.fastly-masque.net", 2499, ResolveUpstreamProxy(), _logger,
+                    avoidAddress, s.FirefoxHelloSplitMode, s.FirefoxIpVersion, s.FirefoxCustomEdge);
                 await edge.ConnectAsync(ct).ConfigureAwait(false);
                 session = edge;
                 chosen = new ProxyCandidate("p.m1.fastly-masque.net", 2499, "REC", "Global Anycast", "REC");
@@ -605,7 +626,7 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
                 {
                     _settings.Settings.FirefoxLastEdgeHost = "";
                     _settings.Settings.FirefoxLastEdgePort = 0;
-                    _settings.Save();
+                    _settings.SaveQuietly();
                 }
             }
 
@@ -786,8 +807,81 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
         return null;
     }
 
-    private async Task<ProxyPassResult?> EnsureProxyPassWithFailoverAsync(FirefoxAccountInfo account, CancellationToken ct)
+    private async Task<List<VpnCountry>> FetchCountriesBoundedAsync(CancellationToken ct)
     {
+        try
+        {
+            using var fetchCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            fetchCts.CancelAfter(TimeSpan.FromSeconds(3));
+            var list = await Guardian.FetchCountriesAsync(fetchCts.Token).ConfigureAwait(false);
+            if (list is { Count: > 0 })
+                return list;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+        }
+
+        return Guardian.CachedCountries;
+    }
+
+    private async Task MaybeAutoScanMtuAsync(CancellationToken ct)
+    {
+        var s = _settings.Settings;
+        if (!s.FirefoxAutoScanMtu)
+            return;
+
+        Log("Scanning optimal Foxy MTU before connecting...");
+        SetProgress(18, Loc.Of("Scanning optimal Foxy MTU..."));
+        try
+        {
+            using var mtuCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            mtuCts.CancelAfter(TimeSpan.FromSeconds(5));
+            var probed = await MtuProbe.FindBestTunnelMtuAsync(196, 576, 1460, mtuCts.Token).ConfigureAwait(false);
+            if (probed is int best)
+            {
+                var clamped = Math.Clamp(best, 576, 1460);
+                if (s.FirefoxMtu != clamped)
+                {
+                    s.FirefoxMtu = clamped;
+                    _settings.SaveQuietly();
+                }
+                Log($"Optimal Foxy MTU detected: {clamped}");
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Foxy auto MTU scan skipped: {Message}", ex.Message);
+        }
+    }
+
+    private Task<ProxyPassResult?> EnsureProxyPassWithFailoverAsync(
+        FirefoxAccountInfo account, CancellationToken ct, bool allowCachedPass = true) =>
+        EnsureProxyPassWithFailoverCoreAsync(account, ct, allowCachedPass);
+
+    private async Task<ProxyPassResult?> EnsureProxyPassWithFailoverCoreAsync(
+        FirefoxAccountInfo account, CancellationToken ct, bool allowCachedPass)
+    {
+        var nowEpoch = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        if (allowCachedPass &&
+            !string.IsNullOrWhiteSpace(account.ProxyPassToken) &&
+            account.ProxyPassExpiryEpochSeconds > nowEpoch + 60)
+        {
+            Log($"Using cached proxy pass for {account.Email} (valid for {account.ProxyPassExpiryEpochSeconds - nowEpoch}s).");
+            return new ProxyPassResult(
+                account.ProxyPassToken,
+                account.ProxyPassExpiryEpochSeconds,
+                account.QuotaLimitBytes > 0 ? account.QuotaLimitBytes : null,
+                account.QuotaRemainingBytes >= 0 ? account.QuotaRemainingBytes : null,
+                account.QuotaResetEpochSeconds > 0 ? account.QuotaResetEpochSeconds : null);
+        }
+
         var accounts = _settings.Settings.FirefoxAccounts.ToArray();
         var tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { account.Id };
         var current = account;
@@ -797,22 +891,11 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
             ct.ThrowIfCancellationRequested();
             try
             {
-                var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                if (current.TokenExpiryEpochSeconds <= now + 300)
-                {
-                    Log("Access token for " + current.Email + " is expiring; refreshing...");
-                    if (!await _fxa.RefreshAccessTokenAsync(current, ct, () => _settings.Save())
-                            .ConfigureAwait(false))
-                    {
-                        Log("Could not refresh the access token for " + current.Email + "; sign in again.");
-                        break;
-                    }
-                }
-
-                var pass = await Guardian.FetchProxyPassAsync(current.AccessToken, ct).ConfigureAwait(false);
+                var pass = await FetchProxyPassViaClientsAsync(current, _fxa, Guardian, ct).ConfigureAwait(false);
+                if (pass is null)
+                    break;
                 ApplyProxyPass(current, pass);
-                Log("Active account " + current.Email + ": " + current.QuotaRemainingDisplay
-                    + " (" + current.QuotaUsedDisplay + ")");
+                Log("Active account: " + current.Email);
                 return pass;
             }
             catch (FirefoxQuotaExceededException)
@@ -840,6 +923,119 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
                 if (!await _fxa.RefreshAccessTokenAsync(current, ct).ConfigureAwait(false)) break;
                 _settings.Save();
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Log($"Direct Guardian request failed ({ex.Message}); attempting automatic Aether bootstrap...");
+                var recovered = await TryRecoverProxyPassViaAetherAsync(current, ct).ConfigureAwait(false);
+                if (recovered is not null)
+                    return recovered;
+                throw;
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<ProxyPassResult?> FetchProxyPassViaClientsAsync(
+        FirefoxAccountInfo account, FxaClient fxa, GuardianClient guardian, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        if (account.TokenExpiryEpochSeconds <= now + 300)
+        {
+            Log("Access token for " + account.Email + " is expiring; refreshing...");
+            if (!await fxa.RefreshAccessTokenAsync(account, ct, () => _settings.Save()).ConfigureAwait(false))
+            {
+                Log("Could not refresh the access token for " + account.Email + "; sign in again.");
+                return null;
+            }
+        }
+
+        return await guardian.FetchProxyPassAsync(account.AccessToken, ct).ConfigureAwait(false);
+    }
+
+    private async Task<ProxyPassResult?> TryRecoverProxyPassViaAetherAsync(
+        FirefoxAccountInfo account, CancellationToken ct)
+    {
+        var s = _settings.Settings;
+        var aetherEngine = _services?.GetService<AetherEngine>();
+        if (!FoxyNetwork.IsDirectFoxyOnly(s) ||
+            (s.FirefoxCustomProxyEnabled && !string.IsNullOrWhiteSpace(s.FirefoxCustomProxyHost)) ||
+            aetherEngine is null ||
+            aetherEngine.State != ConnectionState.Disconnected)
+        {
+            return null;
+        }
+
+        FoxyLoginTransportKind[] kinds = [FoxyLoginTransportKind.Masque, FoxyLoginTransportKind.WireGuard];
+        foreach (var kind in kinds)
+        {
+            ct.ThrowIfCancellationRequested();
+            FoxyLoginTransportSession? bootstrap = null;
+            try
+            {
+                Log($"Starting temporary {kind} bootstrap to reach Mozilla Guardian...");
+                SetProgress(35, $"Guardian blocked; bootstrapping via {kind}...");
+                bootstrap = await FoxyLoginTransportStarter.StartAsync(
+                    kind,
+                    activeTunnel: null,
+                    lanternEngine: null,
+                    veepEngine: null,
+                    aetherEngine: aetherEngine,
+                    v2rayEngine: null,
+                    _logger,
+                    msg => SetProgress(38, msg),
+                    ct).ConfigureAwait(false);
+
+                if (string.IsNullOrWhiteSpace(bootstrap.SocksProxyEndpoint))
+                    continue;
+
+                var socks = bootstrap.SocksProxyEndpoint;
+                using var tempGuardian = new GuardianClient(_logger, upstreamSocks: socks, seedCountries: Guardian.CachedCountries);
+                var tempFxa = new FxaClient(_logger, () => new WebProxy("socks5://" + socks));
+
+                ProxyPassResult? pass;
+                try
+                {
+                    pass = await FetchProxyPassViaClientsAsync(account, tempFxa, tempGuardian, ct).ConfigureAwait(false);
+                }
+                catch (FirefoxAuthTokenInvalidException)
+                {
+                    if (!await tempFxa.RefreshAccessTokenAsync(account, ct, () => _settings.Save()).ConfigureAwait(false))
+                        throw;
+                    pass = await tempGuardian.FetchProxyPassAsync(account.AccessToken, ct).ConfigureAwait(false);
+                }
+
+                if (pass is not null)
+                {
+                    ApplyProxyPass(account, pass);
+                    Log($"Guardian recovered through temporary {kind}; stopping bootstrap engine.");
+                    return pass;
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (FirefoxQuotaExceededException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Temporary {Kind} Guardian bootstrap failed: {Message}", kind, ex.Message);
+                Log($"Temporary {kind} Guardian bootstrap failed: {ex.Message}");
+            }
+            finally
+            {
+                if (bootstrap is not null)
+                {
+                    try { await bootstrap.DisposeAsync().ConfigureAwait(false); } catch { }
+                }
+            }
         }
 
         return null;
@@ -852,7 +1048,7 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
 
         try
         {
-            var pass = await EnsureProxyPassWithFailoverAsync(account, ct).ConfigureAwait(false);
+            var pass = await EnsureProxyPassWithFailoverAsync(account, ct, allowCachedPass: false).ConfigureAwait(false);
             if (pass is null) return null;
 
             _currentProxyPassToken = pass.Token;
@@ -1729,6 +1925,182 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
         {
             _lifecycleGate.Release();
         }
+    }
+
+    public static async Task PingLocationsAsync(
+        IReadOnlyList<VpnCountry> countries,
+        string? proxyPass,
+        string? helloSplitMode,
+        string? ipVersion,
+        string? customEdge,
+        UpstreamProxySettings? upstreamProxy,
+        ILogger logger,
+        Action<string, int?>? onLocationPinged,
+        CancellationToken ct = default)
+    {
+        if (countries is null || countries.Count == 0)
+            return;
+
+        FoxyNetwork.ApplyAntiCensorshipSettings(helloSplitMode, ipVersion, customEdge);
+        using var gate = new SemaphoreSlim(8, 8);
+        var tasks = new List<Task>(countries.Count);
+
+        foreach (var country in countries)
+        {
+            var server = country.Cities
+                .SelectMany(c => c.Servers)
+                .FirstOrDefault(s => !s.Quarantined && !string.IsNullOrWhiteSpace(s.Hostname));
+
+            if (server is null)
+            {
+                onLocationPinged?.Invoke(country.Code, null);
+                continue;
+            }
+
+            tasks.Add(Task.Run(async () =>
+            {
+                await gate.WaitAsync(ct).ConfigureAwait(false);
+                int? rttMs = null;
+                try
+                {
+                    using var probeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    probeCts.CancelAfter(TimeSpan.FromSeconds(6));
+
+                    if (!string.IsNullOrWhiteSpace(proxyPass))
+                    {
+                        rttMs = await MeasureH2ExitPingAsync(
+                            server.Hostname, server.Port > 0 ? server.Port : 2499,
+                            proxyPass, upstreamProxy, logger,
+                            helloSplitMode, ipVersion, customEdge, probeCts.Token).ConfigureAwait(false);
+                    }
+
+                    if (!rttMs.HasValue && upstreamProxy is not { Enabled: true })
+                    {
+                        rttMs = await MeasureTlsHandshakePingAsync(
+                            server.Hostname, server.Port > 0 ? server.Port : 2499,
+                            helloSplitMode, ipVersion, customEdge, probeCts.Token).ConfigureAwait(false);
+                    }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch
+                {
+                    rttMs = null;
+                }
+                finally
+                {
+                    gate.Release();
+                }
+
+                onLocationPinged?.Invoke(country.Code, rttMs);
+            }, ct));
+        }
+
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+    }
+
+    private static async Task<int?> MeasureH2ExitPingAsync(
+        string host, int port, string proxyPass, UpstreamProxySettings? upstreamProxy,
+        ILogger logger, string? helloSplitMode, string? ipVersion, string? customEdge, CancellationToken ct)
+    {
+        await using var session = new FoxyH2Session(
+            host, port, upstreamProxy, logger, null, helloSplitMode, ipVersion, customEdge);
+        try
+        {
+            await session.ConnectAsync(ct).ConfigureAwait(false);
+            int? best = null;
+            for (var i = 0; i < 2; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var sw = Stopwatch.StartNew();
+                await using var stream = await session
+                    .OpenConnectStreamAsync("www.google.com", 443, proxyPass, ct)
+                    .ConfigureAwait(false);
+                sw.Stop();
+                var elapsed = (int)Math.Max(1, sw.ElapsedMilliseconds);
+                best = best.HasValue ? Math.Min(best.Value, elapsed) : elapsed;
+            }
+            return best;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task<int?> MeasureTlsHandshakePingAsync(
+        string host, int port, string? helloSplitMode, string? ipVersion, string? customEdge, CancellationToken ct)
+    {
+        IPAddress[] addresses;
+        if (FoxyNetwork.ParseCustomEdgeAddress(customEdge) is { } customIp)
+        {
+            addresses = new[] { customIp };
+        }
+        else
+        {
+            addresses = await FoxyNetwork.ResolveHostAddressesAsync(host, ipVersion, ct).ConfigureAwait(false);
+        }
+
+        var probeOrder = FoxyNetwork.GetHelloSplitProbeOrder(helloSplitMode);
+        foreach (var mode in probeOrder)
+        {
+            ct.ThrowIfCancellationRequested();
+            TcpClient? tcp = null;
+            SslStream? ssl = null;
+            try
+            {
+                var sw = Stopwatch.StartNew();
+                tcp = new TcpClient { NoDelay = true };
+                if (addresses.Length == 0)
+                    await tcp.ConnectAsync(host, port, ct).ConfigureAwait(false);
+                else if (addresses.Length == 1)
+                    await tcp.ConnectAsync(addresses[0], port, ct).ConfigureAwait(false);
+                else
+                {
+                    var sock = await FoxyNetwork.ConnectRaceAsync(addresses, port, ct).ConfigureAwait(false);
+                    tcp.Dispose();
+                    tcp = new TcpClient { Client = sock, NoDelay = true };
+                }
+
+                Stream transport = tcp.GetStream();
+                if (mode != HelloSplitMode.Off)
+                    transport = new HelloSplitStream(transport, mode);
+
+                ssl = new SslStream(transport, leaveInnerStreamOpen: false);
+                await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+                {
+                    TargetHost = host,
+                    EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                    ApplicationProtocols = [SslApplicationProtocol.Http2],
+                }, ct).ConfigureAwait(false);
+
+                sw.Stop();
+                if (FoxyNetwork.NormalizeHelloSplitMode(helloSplitMode) == "auto")
+                    FoxyNetwork.RecordWorkingHelloSplitMode(mode);
+
+                return (int)Math.Max(1, sw.ElapsedMilliseconds);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+            }
+            finally
+            {
+                if (ssl is not null) { try { await ssl.DisposeAsync().ConfigureAwait(false); } catch { } }
+                if (tcp is not null) { try { tcp.Dispose(); } catch { } }
+            }
+        }
+
+        return null;
     }
 
     public void Dispose()
