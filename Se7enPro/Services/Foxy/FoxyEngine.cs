@@ -35,6 +35,7 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
     private string _guardianEgress = "";
     private readonly object _guardianGate = new();
 
+    private readonly SemaphoreSlim _passGate = new(1, 1);
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private readonly SemaphoreSlim[] _sessionSwapLocks = { new(1, 1), new(1, 1) };
     private readonly FoxyH2Session?[] _sessions = new FoxyH2Session?[2];
@@ -285,7 +286,7 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
             }
 
             _currentProxyPassToken = pass.Token;
-            _currentProxyPassExpiryEpochSeconds = pass.ExpiresAtEpochSeconds;
+            Interlocked.Exchange(ref _currentProxyPassExpiryEpochSeconds, pass.ExpiresAtEpochSeconds);
             AttachActiveSession(session, chosen);
             RememberSuccessfulEdge(chosen);
 
@@ -578,7 +579,7 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
         {
             if (i == slot) continue;
             var peer = Volatile.Read(ref _sessions[i]);
-            if (peer is { IsConnected: true } && (!requireActiveStreams || peer.ActiveStreamCount > 0))
+            if (peer is { CanOpenNewStreams: true } && (!requireActiveStreams || peer.ActiveStreamCount > 0))
                 return true;
         }
         return false;
@@ -630,17 +631,9 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
                 }
             }
 
-            var account = ResolveActiveAccount();
-            if (account is not null && DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= _currentProxyPassExpiryEpochSeconds - 30)
-            {
-                var freshPass = await EnsureProxyPassWithFailoverAsync(account, ct).ConfigureAwait(false);
-                if (freshPass is not null)
-                {
-                    _currentProxyPassToken = freshPass.Token;
-                    _currentProxyPassExpiryEpochSeconds = freshPass.ExpiresAtEpochSeconds;
-                    UpdateAllSessionTokens(freshPass.Token);
-                }
-            }
+            var observed = _currentProxyPassToken;
+            if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= Interlocked.Read(ref _currentProxyPassExpiryEpochSeconds) - 30)
+                await RefreshProxyPassAsync(observed, ct).ConfigureAwait(false);
 
             var countries = await Guardian.FetchCountriesAsync(ct).ConfigureAwait(false);
             var candidates = GuardianClient.GetCandidates(countries,
@@ -683,7 +676,7 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
             RetireSession(targetSession);
             Log($"Replaced Firefox VPN HTTP/2 session in place (slot {slot}, {chosen.Authority}); local proxies remain up.");
 
-            if (!isFailure && targetSession.IsConnected && targetSession.ActiveStreamCount > 0)
+            if (PreferDualSessionPool && !isFailure && targetSession.IsConnected && targetSession.ActiveStreamCount > 0)
                 _ = Task.Run(() => StaggerStreamMigrationAsync(targetSession, replacement, slot, attempt, ct), ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested || _disposed)
@@ -869,9 +862,7 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
         FirefoxAccountInfo account, CancellationToken ct, bool allowCachedPass)
     {
         var nowEpoch = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        if (allowCachedPass &&
-            !string.IsNullOrWhiteSpace(account.ProxyPassToken) &&
-            account.ProxyPassExpiryEpochSeconds > nowEpoch + 60)
+        if (allowCachedPass && account.HasFreshPass(nowEpoch))
         {
             Log($"Using cached proxy pass for {account.Email} (valid for {account.ProxyPassExpiryEpochSeconds - nowEpoch}s).");
             return new ProxyPassResult(
@@ -901,10 +892,12 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
             catch (FirefoxQuotaExceededException)
             {
                 Log("Monthly quota exhausted for account " + current.Email + ". Looking for another account...");
+                current.InvalidatePass();
                 current.QuotaRemainingBytes = 0;
                 _settings.Save();
 
-                var next = accounts.FirstOrDefault(a => !tried.Contains(a.Id) && a.QuotaRemainingBytes > 0);
+                var next = accounts.FirstOrDefault(a => !tried.Contains(a.Id) && a.HasUsableCredentials && (a.QuotaRemainingBytes > 0 ||
+                    (a.QuotaResetEpochSeconds > 0 && a.QuotaResetEpochSeconds <= nowEpoch)));
                 if (next is null)
                 {
                     Log("Every Firefox account has run out of quota.");
@@ -912,6 +905,7 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
                 }
 
                 Log("Switching to alternate account: " + next.Email);
+                foreach (var item in accounts) item.IsActive = item.Id == next.Id;
                 _settings.Settings.FirefoxActiveAccountId = next.Id;
                 _settings.Save();
                 tried.Add(next.Id);
@@ -1041,23 +1035,26 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
         return null;
     }
 
-    private async Task<string?> RefreshProxyPassAsync(CancellationToken ct)
+    private async Task<string?> RefreshProxyPassAsync(string observed, CancellationToken ct)
     {
-        var account = ResolveActiveAccount();
-        if (account is null) return null;
-
+        await _passGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (_currentProxyPassToken != observed) return _currentProxyPassToken;
+            var account = ResolveActiveAccount();
+            if (account is null) return null;
             var pass = await EnsureProxyPassWithFailoverAsync(account, ct, allowCachedPass: false).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             if (pass is null) return null;
 
+            Interlocked.Exchange(ref _currentProxyPassExpiryEpochSeconds, pass.ExpiresAtEpochSeconds);
             _currentProxyPassToken = pass.Token;
-            _currentProxyPassExpiryEpochSeconds = pass.ExpiresAtEpochSeconds;
             UpdateAllSessionTokens(pass.Token);
-            Log("Proxy pass refreshed after the edge rejected the previous one.");
+            var valid = pass.ExpiresAtEpochSeconds - DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            Log($"Proxy pass renewed in place (valid for {valid}s); the tunnel keeps running.");
             return pass.Token;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }
@@ -1066,11 +1063,16 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
             _logger.LogWarning(ex, "Could not refresh the proxy pass: {Message}", ex.Message);
             return null;
         }
+        finally
+        {
+            _passGate.Release();
+        }
     }
 
     private async Task<Stream?> OpenConnectWithPassRetryAsync(
         FoxyH2Session session, string host, int port, CancellationToken ct)
     {
+        string observed;
         for (var swapHop = 0; ; swapHop++)
         {
             if (!session.CanOpenNewStreams && swapHop == 0)
@@ -1080,9 +1082,10 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
                 continue;
             }
 
+            observed = _currentProxyPassToken;
             try
             {
-                return await session.OpenConnectStreamAsync(host, port, _currentProxyPassToken, ct)
+                return await session.OpenConnectStreamAsync(host, port, observed, ct)
                     .ConfigureAwait(false);
             }
             catch (InvalidOperationException) when (!session.CanOpenNewStreams && swapHop == 0)
@@ -1097,7 +1100,7 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
             }
         }
 
-        var refreshed = await RefreshProxyPassAsync(ct).ConfigureAwait(false);
+        var refreshed = await RefreshProxyPassAsync(observed, ct).ConfigureAwait(false);
         if (refreshed is null) return null;
 
         try
@@ -1552,64 +1555,31 @@ public sealed class FoxyEngine : IConnectionEngine, IDisposable
 
         _ = Task.Run(async () =>
         {
+            bool retry = false;
             while (!token.IsCancellationRequested && !_disposed)
             {
-                var delay = CalculateRenewalDelay(_currentProxyPassExpiryEpochSeconds);
+                var observed = _currentProxyPassToken;
+
+                var delay = CalculateRenewalDelay(Interlocked.Read(ref _currentProxyPassExpiryEpochSeconds), retry);
                 _logger.LogInformation("Proxy pass renewal scheduled in {Seconds}s.", (int)delay.TotalSeconds);
                 try
                 {
                     await Task.Delay(delay, token).ConfigureAwait(false);
+                    if (IsSuperseded(attempt) || State != ConnectionState.Connected) break;
+                    retry = await RefreshProxyPassAsync(observed, token).ConfigureAwait(false) is null;
+                    if (retry) Log("Background proxy pass renewal failed; retrying in 30s.");
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
                     break;
-                }
-
-                if (IsSuperseded(attempt) || State != ConnectionState.Connected) break;
-
-                var account = ResolveActiveAccount();
-                if (account is null) break;
-
-                try
-                {
-                    var pass = await EnsureProxyPassWithFailoverAsync(account, token).ConfigureAwait(false);
-                    if (pass is not null)
-                    {
-                        _currentProxyPassToken = pass.Token;
-                        _currentProxyPassExpiryEpochSeconds = pass.ExpiresAtEpochSeconds;
-                        UpdateAllSessionTokens(pass.Token);
-                        var valid = pass.ExpiresAtEpochSeconds - DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                        Log($"Proxy pass renewed in place (valid for {valid}s); the tunnel keeps running.");
-                    }
-                    else
-                    {
-                        Log("Background proxy pass renewal returned nothing; retrying in 30s.");
-                        await Task.Delay(TimeSpan.FromSeconds(30), token).ConfigureAwait(false);
-                    }
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Background proxy pass renewal failed: {Message}", ex.Message);
-                    Log("Background proxy pass renewal failed (" + ex.Message + "); retrying in 30s...");
-                    try
-                    {
-                        await Task.Delay(TimeSpan.FromSeconds(30), token).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        break;
-                    }
                 }
             }
         }, token);
     }
 
-    private static TimeSpan CalculateRenewalDelay(long expiresAtEpochSeconds)
+    private static TimeSpan CalculateRenewalDelay(long expiresAtEpochSeconds, bool retry)
     {
+        if (retry) return TimeSpan.FromSeconds(30);
         var remaining = expiresAtEpochSeconds - DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         if (remaining <= 0) return TimeSpan.FromSeconds(15);
         var half = (long)(remaining * 0.5);

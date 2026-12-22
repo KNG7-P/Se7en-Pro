@@ -209,7 +209,7 @@ public partial class FoxyBrowserLoginWindow : Window
                             !string.Equals(token, _capturedSessionToken, StringComparison.Ordinal))
                         {
                             _capturedSessionToken = token;
-                            var resolvedEmail = string.IsNullOrEmpty(email) ? _initialEmail : email;
+                            var resolvedEmail = email.Trim();
                             Result = (resolvedEmail, token);
                             if (_completeLoginAsync is null)
                             {

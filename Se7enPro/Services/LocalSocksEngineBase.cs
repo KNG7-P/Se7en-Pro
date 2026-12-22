@@ -132,6 +132,8 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
 
         protected abstract PreparedLaunch Prepare(string workDir, int socksPort, int httpPort);
 
+    protected sealed class MissingSetupException(string message) : InvalidOperationException(message);
+
         protected virtual Task BeforeStartAsync(string workDir, CancellationToken ct) => Task.CompletedTask;
 
     internal string WorkDirectory => Path.Combine(
@@ -193,8 +195,11 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
             var s = _settings.Settings;
             var bindAddr = s.AllowLanConnections ? IPAddress.Any : IPAddress.Loopback;
 
-            var requestedSocks = s.UseCustomProxyPorts ? SanitizeListenPort(s.LocalSocksProxyPort) : 0;
-            var requestedHttp = s.UseCustomProxyPorts ? SanitizeListenPort(s.LocalHttpProxyPort) : 0;
+            var useCustom = s.UseCustomProxyPorts &&
+                !(this is TorEngine && ConnectionMethodExtensions.ParseConnectionMethod(s.ConnectionMethod) == ConnectionMethod.PsiphonOverTor) &&
+                !(this is AetherEngine && AetherEngine.SocksPortOverride.HasValue);
+            var requestedSocks = useCustom ? SanitizeListenPort(s.LocalSocksProxyPort) : 0;
+            var requestedHttp = useCustom ? SanitizeListenPort(s.LocalHttpProxyPort) : 0;
 
             if (requestedSocks != 0 && requestedHttp != 0 && requestedSocks == requestedHttp)
             {
@@ -344,6 +349,13 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
             DisposeProcessQuietly(_process);
             _process = null;
             StopBridges();
+            if (ex is MissingSetupException)
+            {
+                _userWantsConnection = false;
+                CancelPendingRestart();
+                SetState(ConnectionState.Error);
+                return;
+            }
             NoteFailureAndMaybeRestart(ranLongEnough: false);
         }
     }
@@ -364,9 +376,13 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
 
     private void ReleaseLifecycleGateIfHeld() {  }
 
-    public Task StopAsync() => RunGatedAsync(StopAsyncCoreAsync);
+    public Task StopAsync() => RunGatedAsync(() => StopAsyncCoreAsync());
 
-    private async Task StopAsyncCoreAsync()
+    protected Task FailCurrentSessionAsync(CancellationToken session) => RunGatedAsync(() =>
+        _cts != null && _cts.Token == session && !session.IsCancellationRequested
+            ? StopAsyncCoreAsync(failed: true) : Task.CompletedTask);
+
+    private async Task StopAsyncCoreAsync(bool failed = false)
     {
         _userWantsConnection = false;
         _consecutiveFastFailures = 0;
@@ -384,11 +400,11 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
             StopBridges();
             SocksProxyPort = 0;
             HttpProxyPort = 0;
-            SetState(ConnectionState.Disconnected);
+            SetState(failed ? ConnectionState.Error : ConnectionState.Disconnected);
             return;
         }
 
-        SetState(ConnectionState.Disconnecting);
+        if (!failed) SetState(ConnectionState.Disconnecting);
         Log($"Stopping {EngineDisplayName}...");
 
         try
@@ -409,7 +425,7 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
             CurrentRouteSni = "";
             RaiseBytesChanged();
             RaiseRouteChanged();
-            SetState(ConnectionState.Disconnected);
+            SetState(failed ? ConnectionState.Error : ConnectionState.Disconnected);
             Log($"Stopped {EngineDisplayName}");
         }
     }
@@ -572,7 +588,9 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
                 var verdict = await SocksProbe.WaitForTunnelAsync(
                     socksPort, DateTime.UtcNow + EffectiveReadyTimeout, ct,
                     username: needAuth ? s.LanProxyUsername : null,
-                    password: needAuth ? s.LanProxyPassword : null);
+                    password: needAuth ? s.LanProxyPassword : null,
+
+                    httpsOnly: Method.IsVpnGate() || Method.IsProton());
                 await _lifecycleGate.WaitAsync(ct);
                 try
                 {
@@ -824,8 +842,11 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
         try { proc.Dispose(); } catch { }
     }
 
+    protected virtual void ReleaseCompanion() { }
+
     private void StopBridges()
     {
+        ReleaseCompanion();
         _socksBridge.Stop();
         _httpBridge.Stop();
     }
@@ -844,6 +865,7 @@ public abstract class LocalSocksEngineBase : IConnectionEngine, IDisposable
         CancelPendingRestart();
 
         try { _cts?.Cancel(); } catch { }
+        ReleaseCompanion();
         try { _cts?.Dispose(); } catch { }
         _cts = null;
 

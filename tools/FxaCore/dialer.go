@@ -129,16 +129,18 @@ func resolveHostAddrs(ctx context.Context, host string) ([]netip.Addr, error) {
 		sysCh <- querySystemFiltered(ctx, host)
 	}()
 
-	if doh := <-dohCh; len(doh) > 0 {
-		return orderByHealth(doh), nil
-	}
-	if sys := <-sysCh; len(sys) > 0 {
-		return orderByHealth(sys), nil
-	}
-	if pinned, ok := knownMozillaIPs[strings.ToLower(strings.TrimSpace(host))]; ok {
-		return orderByHealth(pinned), nil
+	doh, system := <-dohCh, <-sysCh
+	candidates := directCandidates(host, doh, system)
+	if len(candidates) > 0 {
+		return candidates, nil
 	}
 	return nil, fmt.Errorf("no clean DNS addresses for %s", host)
+}
+
+func directCandidates(host string, doh, system []netip.Addr) []netip.Addr {
+	all := append(append([]netip.Addr{}, doh...), system...)
+	all = append(all, knownMozillaIPs[strings.ToLower(strings.TrimSpace(host))]...)
+	return orderByHealth(all)
 }
 
 func querySystemFiltered(ctx context.Context, host string) []netip.Addr {
@@ -218,14 +220,22 @@ func queryDohParallel(ctx context.Context, host string) []netip.Addr {
 		}(ep)
 	}
 
+	var combined []netip.Addr
+	var grace <-chan time.Time
 	for range endpoints {
-		msg := <-ch
-		if len(msg.addrs) > 0 {
-			cancel()
-			return msg.addrs
+		select {
+		case msg := <-ch:
+			if len(combined) == 0 && len(msg.addrs) > 0 {
+				grace = time.After(200 * time.Millisecond)
+			}
+			combined = append(combined, msg.addrs...)
+		case <-grace:
+			return combined
+		case <-qctx.Done():
+			return combined
 		}
 	}
-	return nil
+	return combined
 }
 
 func dialDirectBypass(ctx context.Context, network, address string) (net.Conn, error) {
@@ -268,6 +278,7 @@ func dialRace(
 	}
 
 	rctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	type attemptResult struct {
 		conn net.Conn
 		err  error

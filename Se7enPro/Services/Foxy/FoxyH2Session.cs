@@ -17,7 +17,7 @@ namespace Se7enPro.Services.Foxy;
 public sealed class FoxyH2Session : IAsyncDisposable
 {
     private static readonly byte[] H2Preface = Encoding.ASCII.GetBytes("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
-    private static readonly TimeSpan KeepAliveInterval = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan KeepAliveInterval = TimeSpan.FromSeconds(10);
 
     private readonly ILogger _logger;
     private readonly string _edgeHost;
@@ -58,10 +58,10 @@ public sealed class FoxyH2Session : IAsyncDisposable
     public int ActiveStreamCount => _activeStreams.Count;
 
     public bool IsConnected =>
-        !_disposed && !_goAwayReceived && _tcpClient is { Connected: true } && _sslStream is not null;
+        !_disposed && Volatile.Read(ref _failedRaised) == 0 && !_goAwayReceived && _tcpClient is { Connected: true } && _sslStream is not null;
 
     public bool CanOpenNewStreams =>
-        !_disposed && !_draining && !_goAwayFatal && _tcpClient is { Connected: true } && _sslStream is not null;
+        !_disposed && Volatile.Read(ref _failedRaised) == 0 && !_draining && !_goAwayFatal && _tcpClient is { Connected: true } && _sslStream is not null;
 
     public IPAddress? RemoteAddress => (_tcpClient?.Client?.RemoteEndPoint as IPEndPoint)?.Address;
 
@@ -428,7 +428,7 @@ public sealed class FoxyH2Session : IAsyncDisposable
 
                 var outstanding = Volatile.Read(ref _pingsOutstanding);
                 var idleMs = Environment.TickCount64 - Volatile.Read(ref _lastInboundFrameTick);
-                if (outstanding >= 2 && idleMs >= 45_000)
+                if (outstanding >= 2 && idleMs >= 30_000)
                 {
                     RaiseFailed("edge stopped answering PING - connection is dead");
                     break;

@@ -18,7 +18,7 @@ public static class SocksProbe
         ("www.google.com", 80),
     };
 
-        private static readonly string[] HttpsTargets =
+    internal static readonly string[] HttpsTargets =
     {
         "https://cp.cloudflare.com/generate_204",
         "https://www.gstatic.com/generate_204",
@@ -26,7 +26,7 @@ public static class SocksProbe
 
         public static async Task<string?> WaitForTunnelAsync(
         int socksPort, DateTime deadline, CancellationToken ct, TimeSpan? retryGap = null,
-        string? username = null, string? password = null)
+        string? username = null, string? password = null, bool httpsOnly = false)
     {
         var gap = retryGap ?? TimeSpan.FromMilliseconds(1500);
 
@@ -39,7 +39,7 @@ public static class SocksProbe
 
         while (!hard.IsCancellationRequested)
         {
-            foreach (var (host, port) in HttpTargets)
+            foreach (var (host, port) in httpsOnly ? Array.Empty<(string, int)>() : HttpTargets)
             {
                 if (hard.IsCancellationRequested) return null;
                 try
@@ -83,12 +83,13 @@ public static class SocksProbe
         {
             Proxy = proxy,
             UseProxy = true,
+            AllowAutoRedirect = false,
             ConnectTimeout = TimeSpan.FromSeconds(5),
             PooledConnectionLifetime = TimeSpan.FromSeconds(1),
         };
         using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(6) };
         using var res = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, attemptCts.Token);
-        return (int)res.StatusCode is >= 200 and < 500;
+        return res.StatusCode == HttpStatusCode.NoContent;
     }
 
         public static async Task<bool> ProbeConnectAsync(
@@ -137,13 +138,16 @@ public static class SocksProbe
             $"GET /generate_204 HTTP/1.1\r\nHost: {host}\r\nUser-Agent: Mozilla/5.0\r\nConnection: close\r\n\r\n");
         await stream.WriteAsync(head, ct);
         var statusLine = await ReadStatusLineAsync(stream, ct);
-        return statusLine.StartsWith("HTTP/1.1 204", StringComparison.OrdinalIgnoreCase)
-               || statusLine.StartsWith("HTTP/1.0 204", StringComparison.OrdinalIgnoreCase)
-               || statusLine.StartsWith("HTTP/1.1 200", StringComparison.OrdinalIgnoreCase)
-               || statusLine.StartsWith("HTTP/1.0 200", StringComparison.OrdinalIgnoreCase)
-               || statusLine.StartsWith("HTTP/1.1 301", StringComparison.OrdinalIgnoreCase)
-               || statusLine.StartsWith("HTTP/1.1 302", StringComparison.OrdinalIgnoreCase);
+        return IsNoContent(statusLine);
     }
+
+    internal static bool ProbeDue(long idleMs, long sinceSuccessMs, long sinceAttemptMs, int failures) =>
+        sinceAttemptMs >= 4000 && (failures > 0 || idleMs >= 45000 || sinceSuccessMs >= 180000);
+
+    internal static bool IsNoContent(string line) =>
+        line.StartsWith("HTTP/1.1 204 ", StringComparison.OrdinalIgnoreCase) ||
+        line.StartsWith("HTTP/1.0 204 ", StringComparison.OrdinalIgnoreCase) ||
+        line is "HTTP/1.1 204" or "HTTP/1.0 204";
 
     public static async Task<bool> IsSocksPortListeningAsync(
         int socksPort, CancellationToken ct, string? username = null, string? password = null)

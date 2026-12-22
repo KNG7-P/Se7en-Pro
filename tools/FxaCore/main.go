@@ -166,11 +166,35 @@ func dialFirefoxTLS(ctx context.Context, network, address, proxyRaw string, alpn
 	if err != nil {
 		return nil, err
 	}
+	if proxyRaw == "" && strings.HasSuffix(strings.ToLower(host), ".firefox.com") {
+		_, port, _ := net.SplitHostPort(address)
+		candidates, err := resolveHostAddrs(ctx, host)
+		if err != nil {
+			return nil, err
+		}
+		if len(candidates) > 10 {
+			candidates = candidates[:10]
+		}
+
+		return dialRace(ctx, func(attempt context.Context, n, target string) (net.Conn, error) {
+			limited, cancel := context.WithTimeout(attempt, 9*time.Second)
+			defer cancel()
+			raw, err := (&net.Dialer{}).DialContext(limited, n, target)
+			if err != nil {
+				return nil, err
+			}
+			return handshakeFirefox(limited, &helloSplitConn{Conn: raw}, host, alpn...)
+		}, network, port, candidates, dialStagger)
+	}
 	raw, err := dialWithOptionalProxy(ctx, network, address, proxyRaw)
 	if err != nil {
 		return nil, err
 	}
 
+	return handshakeFirefox(ctx, raw, host, alpn...)
+}
+
+func handshakeFirefox(ctx context.Context, raw net.Conn, host string, alpn ...string) (net.Conn, error) {
 	uconn := utls.UClient(raw, &utls.Config{
 		ServerName:         host,
 		ClientSessionCache: sessionCache,

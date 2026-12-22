@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -44,7 +46,7 @@ public sealed partial class WintunTunManager
         SetState(TunState.Off, error: null);
     }
 
-    private async Task WaitForProcessExitAsync(CancellationToken ct)
+    private async Task WaitForProcessExitAsync(CancellationToken ct, PathRecovery recovery)
     {
         Process? proc;
         lock (_lock) proc = _process;
@@ -52,13 +54,98 @@ public sealed partial class WintunTunManager
 
         try
         {
-            await proc.WaitForExitAsync(ct);
+            using var watch = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var exit = proc.WaitForExitAsync(watch.Token);
+            try
+            {
+                int failures = 0;
+                while (!exit.IsCompleted)
+                {
+                    var delay = Task.Delay(TimeSpan.FromSeconds(failures == 0 ? 60 : 15), watch.Token);
+                    if (await Task.WhenAny(exit, delay) == exit) break;
+                    ct.ThrowIfCancellationRequested();
+                    var settings = _settings.Settings;
+
+                    if (settings.SplitTunnelEnabled || _tunnel.State != ConnectionState.Connected)
+                    {
+                        failures = 0;
+                        continue;
+                    }
+                    var probe = CheckTunPathAsync(watch.Token);
+                    if (await Task.WhenAny(exit, probe) == exit) break;
+                    var healthy = await probe;
+                    if (healthy == true) recovery.Restarted = false;
+                    if (healthy != false)
+                    {
+                        failures = 0;
+                        continue;
+                    }
+                    WriteDiag($"TUN HTTPS path failed while SOCKS worked ({++failures}/3)");
+                    if (failures < 3) continue;
+                    failures = 0;
+                    if (recovery.Restarted || !_settings.Settings.AutoReconnect ||
+                        _settings.Settings.SplitTunnelEnabled || _tunnel.State != ConnectionState.Connected)
+                        continue;
+                    recovery.Restarted = true;
+                    return;
+                }
+                await exit;
+            }
+            finally { watch.Cancel(); }
             WriteDiag($"tun core exited (code={proc.ExitCode}) while supervisor was watching");
         }
         catch (OperationCanceledException) { }
     }
 
-        private async Task KillTunAsync(bool restoreProxy = true)
+    private sealed class PathRecovery
+    {
+        public bool Restarted { get; set; }
+    }
+
+    private async Task<bool?> CheckTunPathAsync(CancellationToken ct)
+    {
+        var settings = _settings.Settings;
+        var auth = RequiresLocalSocksAuth(settings);
+        bool upstreamWorks = false;
+        using var handler = new SocketsHttpHandler
+        {
+            UseProxy = false,
+            AllowAutoRedirect = false,
+            ConnectCallback = async (context, token) =>
+            {
+                var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+                try
+                {
+
+                    socket.Bind(new IPEndPoint(TunAddressV4, 0));
+                    await socket.ConnectAsync(context.DnsEndPoint, token);
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch { socket.Dispose(); throw; }
+            }
+        };
+        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(8) };
+        foreach (var url in SocksProbe.HttpsTargets)
+        {
+            if (ct.IsCancellationRequested) return null;
+            try
+            {
+                using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+                if (response.StatusCode == HttpStatusCode.NoContent) return true;
+            }
+            catch (Exception ex) { if (!ct.IsCancellationRequested) WriteDiag($"TUN probe: {ex.Message}"); }
+            if (ct.IsCancellationRequested) return null;
+            try
+            {
+                upstreamWorks |= await SocksProbe.ProbeHttpsAsync(_activeSocksPort, url, ct,
+                    auth ? settings.LanProxyUsername : null, auth ? settings.LanProxyPassword : null);
+            }
+            catch (Exception) {  }
+        }
+        return upstreamWorks ? false : null;
+    }
+
+    private async Task KillTunAsync(bool restoreProxy = true)
     {
         Process? proc;
         StreamWriter? writer;

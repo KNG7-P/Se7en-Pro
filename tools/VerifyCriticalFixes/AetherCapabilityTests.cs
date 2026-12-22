@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Se7enPro.Models;
 using Se7enPro.Services;
 
@@ -27,6 +29,7 @@ internal static class AetherCapabilityTests
 
         Program.Section("Aether — gool identity file layout");
         failures += TestGoolLayout();
+        TestLegacyKeyPermissions();
 
         Program.Section("Aether — TLS fingerprint shaping");
         failures += TestTlsFingerprintFlags();
@@ -90,6 +93,47 @@ internal static class AetherCapabilityTests
         var f = 0;
         var exe = FindBundled();
         if (exe is null) return f;
+
+        foreach (var mode in new[] { "stun", "quic-v2", "off", "auto", "invalid" })
+        {
+            var h3 = new List<string> { "--h3" };
+            AetherExtras.AddH3Opener(h3, mode, exe);
+            Check(mode is "auto" or "invalid" ? h3.Count == 1 :
+                h3.SequenceEqual(new[] { "--h3", "--opener", mode }), $"H3 opener {mode}");
+            var h2Args = new List<string> { "--h2" };
+            AetherExtras.AddH3Opener(h2Args, mode, exe);
+            Check(h2Args.Count == 1, $"H2 ignores opener {mode}");
+            var wg = new List<string> { "--warp" };
+            AetherExtras.AddH3Opener(wg, mode, exe);
+            Check(wg.Count == 1, $"WireGuard ignores HTTP/3 opener {mode}");
+        }
+
+        var profile = new UserSettings { AetherManualPeer = "legacy:443" };
+        Check(profile.GetAetherPeer(ConnectionMethod.WireGuard) == "legacy:443", "legacy endpoint still loads");
+        profile.AetherEndpointMasque = "192.0.2.1:443";
+        Check(profile.GetAetherPeer(ConnectionMethod.Masque) == "192.0.2.1:443" &&
+            profile.GetAetherPeer(ConnectionMethod.WireGuard) == "", "manual endpoint does not spill into WireGuard");
+        profile.AetherScanModeMim = "verified";
+        profile.AetherFragment = true;
+        profile.ApplyAetherMode(ConnectionMethod.WireGuard, "resilient");
+        Check(profile.AetherScanModeWireguard == "ironclad" && profile.AetherNoizeWireguard == "aggressive" &&
+            profile.AetherScanModeMim == "verified" && profile.AetherScanModeMasque == "turbo" &&
+            profile.AetherFragment, "resilient tuning is protocol-specific and retains TLS choices");
+        profile.ApplyAetherMode(ConnectionMethod.Masque, "balanced");
+        profile.ApplyAetherMode(ConnectionMethod.WarpOnWarp, "fast");
+        Check(profile.AetherNoizeMasque == "balanced" && profile.AetherScanModeMasque == "balanced" &&
+            profile.AetherScanModeWarp == "turbo" && profile.AetherNoizeWarp == "balanced" &&
+            profile.AetherScanModeWireguard == "ironclad", "switching modes preserves other profiles");
+        var migration = new UserSettings { AetherMasqueTransport = "h3",
+            AetherHandshakeVia = "socks5://127.0.0.1:1080" };
+        foreach (var flag in new[] { "-4", "-6", "--dual", "--upstream", "--h2" })
+        {
+            var flags = new List<string> { flag };
+            AetherExtras.AddOptional(flags, migration, exe, ConnectionMethod.Masque);
+            Check(flags.Contains("--handshake-via") == (flag is "-4" or "--dual"),
+                $"handshake migration respects {flag}");
+        }
+        Check(migration.AetherHandshakeVia == "socks5://127.0.0.1:1080", "disabled options retain their value");
 
         var tlsOn = new UserSettings
         {
@@ -240,9 +284,28 @@ internal static class AetherCapabilityTests
 
         args.Clear();
         AetherExtras.AddOptional(args, new UserSettings(), exe, ConnectionMethod.Masque);
-        Check(!args.Contains("--masque-sni"), "a blank SNI leaves aether's default alone");
+        var defaultSniIdx = args.IndexOf("--masque-sni");
+        Check(defaultSniIdx >= 0 && args[defaultSniIdx + 1] == MasqueSniProbe.DefaultMasqueSniList
+              && args[defaultSniIdx + 1].StartsWith("chatgpt.com,www.chatgpt.com,chat.openai.com,ws.chatgpt.com,android.chat.openai.com,tcr9i.chat.openai.com,www.cloudflare.com,imagedelivery.net,", StringComparison.Ordinal)
+              && args[defaultSniIdx + 1].EndsWith(",cdnjs.cloudflare.com", StringComparison.Ordinal),
+              "a blank SNI passes ChatGPT SNIs before the default Cloudflare SNI list");
 
-        Check(MasqueSniProbe.PresetSnis.Contains("chatgpt.com", StringComparer.OrdinalIgnoreCase) &&
+        var quickUpload = MasqueSniProbe.UploadCandidates("", all: false);
+        Check(quickUpload.SequenceEqual(MasqueSniProbe.ChatGptSnis),
+              "UploadCandidates(all=false) uses the 6 ChatGPT SNIs from PresetSnis");
+
+        var customQuickUpload = MasqueSniProbe.UploadCandidates("example.org", all: false);
+        Check(customQuickUpload.Length == 6 && customQuickUpload[0] == "example.org"
+              && customQuickUpload.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 6,
+              "UploadCandidates(all=false) prepends custom SNI and returns 6 unique candidates");
+
+        var allUpload = MasqueSniProbe.UploadCandidates("", all: true);
+        Check(MasqueSniProbe.PresetSnis.All(s => allUpload.Contains(s, StringComparer.OrdinalIgnoreCase))
+              && allUpload.Contains("www.cloudflare.com", StringComparer.OrdinalIgnoreCase),
+              "UploadCandidates(all=true) includes all PresetSnis plus www.cloudflare.com");
+
+        Check(MasqueSniProbe.PresetSnis.Contains("www.chess.com", StringComparer.OrdinalIgnoreCase) &&
+              MasqueSniProbe.PresetSnis.Contains("chatgpt.com", StringComparer.OrdinalIgnoreCase) &&
               MasqueSniProbe.PresetSnis.Contains("github.com", StringComparer.OrdinalIgnoreCase) &&
               MasqueSniProbe.PresetSnis.Contains("tgju.org", StringComparer.OrdinalIgnoreCase) &&
               MasqueSniProbe.PresetSnis.Distinct(StringComparer.OrdinalIgnoreCase).Count() == MasqueSniProbe.PresetSnis.Count,
@@ -288,6 +351,27 @@ internal static class AetherCapabilityTests
         var natIdx = args.IndexOf("--nat64");
         Check(natIdx >= 0 && args[natIdx + 1] == "GB",
               "--nat64 forwards selected NAT64 exit country on WireGuard-over-MASQUE gool", string.Join(' ', args));
+
+        foreach (var (setting, expected) in new[] { ("", "off"), ("auto", "auto"), ("OFF", "off"), ("NL", "NL") })
+        {
+            args.Clear();
+            var wow = new UserSettings { AetherGoolNat64 = setting };
+            AetherExtras.AddOptional(args, wow, exe, ConnectionMethod.WarpOnWarp);
+            int idx = args.IndexOf("--nat64");
+            Check(idx >= 0 && args[idx + 1] == expected, $"Gool NAT64 '{setting}' maps to {expected}");
+        }
+        foreach (var mode in new[] { "masque", "masque_h2", "classic" })
+        foreach (var method in new[] { ConnectionMethod.WarpOnWarp, ConnectionMethod.Masque,
+            ConnectionMethod.MasqueInMasque, ConnectionMethod.WireGuard })
+        {
+            var env = new Dictionary<string, string> { ["AETHER_PERF_PROFILE"] = "auto" };
+            AetherExtras.ConfigureGoolBuffers(env, new UserSettings { AetherGoolMode = mode }, method);
+            bool nested = method == ConnectionMethod.WarpOnWarp && mode != "classic";
+            Check(nested
+                ? env["AETHER_NETSTACK_TCP_TX"] == "16384" && env["AETHER_PERF_PROFILE"] == "high"
+                : env.Count == 1 && env["AETHER_PERF_PROFILE"] == "auto",
+                $"Gool buffer isolation for {method} / {mode}");
+        }
 
         args.Clear();
         AetherExtras.AddOptional(args,
@@ -631,24 +715,7 @@ internal static class AetherCapabilityTests
         AetherExtras.AddOptional(
             args, new UserSettings { AetherExitLocSecs = 30, AetherExitLoc = "!IR,RU" },
             exe, ConnectionMethod.Masque);
-        Check(args.Contains("--exit-loc-secs"), "--exit-loc-secs is sent alongside --exit-loc");
-        Check(args.Contains("30"), "with the requested interval");
-
-        args.Clear();
-        AetherExtras.AddOptional(
-            args, new UserSettings { AetherExitLocSecs = -5, AetherExitLoc = "!IR" },
-            exe, ConnectionMethod.Masque);
-        Check(!args.Contains("--exit-loc-secs"),
-              "a non-positive interval is withheld rather than clamped up to a minimum");
-
-        args.Clear();
-        AetherExtras.AddOptional(
-            args, new UserSettings { AetherExitLocSecs = 999999, AetherExitLoc = "!IR" },
-            exe, ConnectionMethod.Masque);
-        var idx = args.IndexOf("--exit-loc-secs");
-        Check(idx >= 0 && int.Parse(args[idx + 1]) is > 0 and <= 3600,
-              "an absurd interval is clamped into a sane range",
-              idx >= 0 ? args[idx + 1] : "(not sent)");
+        Check(!args.Contains("--exit-loc-secs"), "retired location filters do not affect existing profiles");
 
         return f;
     }
@@ -683,6 +750,45 @@ internal static class AetherCapabilityTests
               "and strict really does suppress the defaults", strict);
 
         return f;
+    }
+
+    private static void TestLegacyKeyPermissions()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var identity = WindowsIdentity.GetCurrent();
+        if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator)) return;
+        var dir = Directory.CreateTempSubdirectory("se7en-acl-");
+        try
+        {
+            var admin = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+            var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+            var legacy = new FileSecurity();
+            legacy.SetOwner(admin);
+            legacy.SetAccessRuleProtection(true, false);
+            foreach (var sid in new[] { admin, system })
+                legacy.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl, AccessControlType.Allow));
+            var file = new FileInfo(Path.Combine(dir.FullName, "aether.toml"));
+            File.WriteAllText(file.FullName, "fixture");
+            file.SetAccessControl(legacy);
+            var other = new FileInfo(Path.Combine(dir.FullName, "other.toml"));
+            File.WriteAllText(other.FullName, "unrelated");
+            var otherAcl = new FileSecurity();
+            otherAcl.SetSecurityDescriptorBinaryForm(legacy.GetSecurityDescriptorBinaryForm());
+            other.SetAccessControl(otherAcl);
+            var before = other.GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+            Program.Check(other.GetAccessControl().AreAccessRulesProtected &&
+                other.GetAccessControl().GetAccessRules(true, false, typeof(SecurityIdentifier)).Count == 2,
+                "Control file starts with exactly two protected access rules");
+            IdentityFileGuard.RepairAetherKeys(dir.FullName);
+            IdentityFileGuard.RepairAetherKeys(dir.FullName);
+            var rules = file.GetAccessControl().GetAccessRules(true, false, typeof(SecurityIdentifier));
+            Program.Check(rules.Count == 3 && rules.Cast<FileSystemAccessRule>()
+                .Count(r => r.IdentityReference.Equals(identity.User)) == 1 &&
+                File.ReadAllText(file.FullName) == "fixture", "Legacy Aether ACL adds only the current user once");
+            Program.Check(other.GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access) == before,
+                "Unrelated protected files retain their ACL");
+        }
+        finally { dir.Delete(true); }
     }
 
     private static int TestGoolLayout()
@@ -783,6 +889,12 @@ internal static class AetherCapabilityTests
             var masqueLive = Path.Combine(tmpDir, "aether-masque-lastconn.toml");
             File.WriteAllText(masqueLive, "endpoint = \"162.159.199.241:443\"\n");
             AetherExtras.SnapshotLastConn(tmpDir, "masque-h2");
+
+            File.WriteAllText(masqueLive, "");
+            AetherExtras.SnapshotLastConn(tmpDir, "masque-h2");
+            AetherExtras.RestoreLastConn(tmpDir, "masque-h2", cacheEnabled: true);
+            Check(File.ReadAllText(masqueLive).Contains("162.159.199.241"),
+                  "empty transient lastconn does not erase the last working edge");
 
             AetherExtras.RestoreLastConn(tmpDir, "gool-h2", cacheEnabled: true);
             Check(!File.Exists(masqueLive), "switching to unseeded gool-h2 bucket hides masque-h2 endpoint");

@@ -15,7 +15,7 @@ public sealed partial class WintunTunManager
     private bool RequiresLocalSocksAuth(Models.UserSettings s)
     {
         if (!LanPolicy.CanExpose(s)) return false;
-        return _tunnel.ActiveMethod is ConnectionMethod.Psiphon or ConnectionMethod.Shard;
+        return _tunnel.ActiveMethod is ConnectionMethod.Psiphon or ConnectionMethod.Shard or ConnectionMethod.V2Ray;
     }
 
     private string BuildLocalProxyUrl(int socksPort)
@@ -317,6 +317,21 @@ public sealed partial class WintunTunManager
                 SetError(string.Format(
                     Loc.Of("Could not assign the TUN adapter address: {0}"), addressError.Message));
                 return false;
+            }
+
+            for (int attempt = 0; ; attempt++)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    using var probe = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+                    probe.Bind(new System.Net.IPEndPoint(TunAddressV4, 0));
+                    break;
+                }
+                catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressNotAvailable && attempt < 40)
+                {
+                    await Task.Delay(250, ct);
+                }
             }
 
             _v6Enabled = CanTunnelIpv6();

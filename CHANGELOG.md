@@ -1,5 +1,20 @@
 # 📝 Se7en Pro — Changelog
 
+## [1.1.0]
+
+Added Proton (via Aether) & Proton over WARP, VPN Gate & VPN Gate over Lantern/Foxy, Tor over Lantern, WireGuard over MASQUE upload stabilization, opt-in public NAT64, and Foxy/Aether/Logs improvements.
+
+### 🚀 Highlights & Features
+- **Proton via Aether & Proton over WARP**: Added `proton-aether` engine and `Proton over WARP` chained tunnel with per-chain WARP transport memory.
+- **VPN Gate & New Chains**: Added `VPN Gate` engine alongside `VPN Gate over Lantern`, `VPN Gate over Foxy`, and `Tor over Lantern` chained modes.
+- **MASQUE Upload Stabilization & Opt-In NAT64**: Added `MasqueUploadProbe` to stabilize WireGuard over MASQUE uploads and made public NAT64 opt-in.
+
+### 🔧 Fixes & Improvements
+- **Aether & Foxy Reliability**: Fixed Aether identity fallback, updated ChatGPT SNI defaults, and kept Foxy credential submission responsive.
+- **Logs & UI Polish**: Added `LogRow`, `TerminalProxy`, and `LogTags` improvements for clearer connection diagnostics.
+
+---
+
 ## [1.0.9]
 
 Upgraded runtime to .NET 10, updated Aether core to 2.5.0 (HTTP/3 handshake-via, gool NAT64, multi-SNI presets & auto-scanner), redesigned profile-based Split Tunneling (PR #58), added Persian UI with Vazirmatn & RTL, standalone V2Ray mode, and major Foxy/Lantern/TUN stability fixes.

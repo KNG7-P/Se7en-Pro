@@ -57,6 +57,18 @@ public sealed class FirefoxAccountInfo : INotifyPropertyChanged
     private long _tokenExpiryEpochSeconds;
     private readonly object _tokenSync = new();
 
+    internal System.Threading.SemaphoreSlim RefreshGate { get; } = new(1, 1);
+
+    internal bool HasFreshPass(long now) =>
+        HasUsableCredentials && !string.IsNullOrWhiteSpace(ProxyPassToken) &&
+        ProxyPassExpiryEpochSeconds > now + 60 && QuotaRemainingBytes > 0;
+
+    internal void InvalidatePass()
+    {
+        ProxyPassToken = "";
+        ProxyPassExpiryEpochSeconds = 0;
+    }
+
     private string _proxyPassToken = "";
     private long _proxyPassExpiryEpochSeconds;
 

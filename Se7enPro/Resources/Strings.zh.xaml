@@ -71,7 +71,7 @@
     <sys:String x:Key="Loc_aetherQuic">QUIC 协议 (HTTP/3)</sys:String>
     <sys:String x:Key="Loc_aetherQuicDesc">启用 HTTP/3 (基于 UDP 的 QUIC)。禁用时使用 HTTP/2 (TCP)。</sys:String>
     <sys:String x:Key="Loc_aetherMasqueSni">MASQUE SNI</sys:String>
-    <sys:String x:Key="Loc_aetherMasqueSniDesc">用于绕过 DPI 的 SNI 域名（默认：www.cloudflare.com）</sys:String>
+    <sys:String x:Key="Loc_aetherMasqueSniDesc">输入一个或多个 MASQUE SNI 名称，以英文逗号分隔。留空则自动轮换。</sys:String>
     <sys:String x:Key="Loc_aetherScanBalanced">均衡模式 (推荐)</sys:String>
     <sys:String x:Key="Loc_aetherScanIronclad">铁壁高抗封锁 (极高韧性)</sys:String>
     <sys:String x:Key="Loc_aetherScanMode">边缘 IP 扫描模式</sys:String>
@@ -1098,9 +1098,9 @@
 
     <!-- Aether 2.3.0 -->
     <sys:String x:Key="Loc_aetherGoolMode">gool 模式</sys:String>
-    <sys:String x:Key="Loc_aetherGoolMasque">MASQUE 内的 WARP（境外出口）</sys:String>
+    <sys:String x:Key="Loc_aetherGoolMasque">WireGuard over MASQUE</sys:String>
     <sys:String x:Key="Loc_aetherGoolClassic">经典 WARP-in-WARP</sys:String>
-    <sys:String x:Key="Loc_aetherGoolHintMasque">WARP 承载在 MASQUE 隧道内，并通过该隧道注册，因此出口地址是境外的。下方的手动跳点不会被使用。</sys:String>
+    <sys:String x:Key="Loc_aetherGoolHintMasque">WireGuard 通过 MASQUE 传输。可以在高级设置中启用公共 NAT64。</sys:String>
     <sys:String x:Key="Loc_aetherGoolHintClassic">WARP 套在 WARP 里。外层和内层跳点在下方配置。</sys:String>
     <sys:String x:Key="Loc_aetherGoolFragment">在 gool 上拆分 ClientHello</sys:String>
     <sys:String x:Key="Loc_aetherGoolFragmentDesc">gool 的跳点走 MASQUE，因此在服务器名被丢弃的网络中，拆分 ClientHello 会有帮助。</sys:String>
@@ -1252,5 +1252,47 @@
 
 隧道会短暂中断。</sys:String>
     <sys:String x:Key="Loc_Thisprofileisfull">此配置文件已满。</sys:String>
+    <sys:String x:Key="Loc_TorChainInfo">每行一个自定义网桥，与 Tor 设置共享。留空直连 Tor。</sys:String>
+    <sys:String x:Key="Loc_VpnGateInfo">志愿者节点可见未加密的流量。不保证住宅 IP 或网站访问。列表和连接均通过 WARP。</sys:String>
+    <sys:String x:Key="Loc_aeAdvanced">高级设置</sys:String>
+    <sys:String x:Key="Loc_aeModeScope">此模式设置所选协议的扫描策略和噪声配置。缓冲区大小单独管理。</sys:String>
+    <sys:String x:Key="Loc_aeMode">连接模式</sys:String>
+    <sys:String x:Key="Loc_aetherResilientMode">抗干扰</sys:String>
+    <sys:String x:Key="Loc_aeCustom">已启用自定义扫描和干扰设置。</sys:String>
+    <sys:String x:Key="Loc_aeFixedPeer">正在使用手动地址。请在高级设置中清除地址以启用扫描。</sys:String>
+    <sys:String x:Key="Loc_aeForcedH2">此代理或隧道使用 HTTP/2。</sys:String>
+    <sys:String x:Key="Loc_aeApiFragment">仅用于注册请求，不影响 WireGuard 数据。</sys:String>
+    <sys:String x:Key="Loc_aeIdentityStatus">身份状态</sys:String>
+    <sys:String x:Key="Loc_aeAuto">自动</sys:String>
+    <sys:String x:Key="Loc_aeNormal">普通</sys:String>
+    <sys:String x:Key="Loc_aeStrong">强</sys:String>
+    <sys:String x:Key="Loc_aeDetailedNoise">全部干扰配置</sys:String>
+    <sys:String x:Key="Loc_aeManualNoise">自定义配置</sys:String>
+    <sys:String x:Key="Loc_aeIdentityHelp">自动模式依次尝试已保存的身份、活动隧道、已配置的中继、直连和临时代理。Direct 不使用系统代理。</sys:String>
+    <sys:String x:Key="Loc_TerminalProxy">显示 PowerShell 代理设置</sys:String>
+    <sys:String x:Key="Loc_TerminalScope">在新 PowerShell 窗口中执行这些行。关闭窗口即可重置。出口 IP 不变。</sys:String>
+    <sys:String x:Key="Loc_TerminalConnect">请先连接。</sys:String>
+    <sys:String x:Key="Loc_ProtonAetherHint">下次连接使用 Aether 的 WARP 身份和配置及独立的 Proton 访客会话。仅支持 IPv4。</sys:String>
+    <sys:String x:Key="Loc_VpnGateLanternInfo">公共志愿中继可以看到未加密的流量。不保证住宅 IP 和网站访问。中继列表和连接均通过 Lantern。</sys:String>
+    <sys:String x:Key="Loc_VpnGateFoxyInfo">公共志愿中继可以看到未加密的流量。不保证住宅 IP 和网站访问。中继列表和连接均通过 Firefox VPN (Foxy)。</sys:String>
+    <sys:String x:Key="Loc_TorLanternInfo">先连接到 Lantern，然后通过 Lantern 的 SOCKS5 代理路由 Tor 流量。</sys:String>
+    <sys:String x:Key="Loc_aeWgStun">WireGuard 使用噪声配置。使用 STUN 请选择 MASQUE → HTTP/3 → Opener。</sys:String>
+    <sys:String x:Key="Loc_aeStunHint">STUN 在 HTTP/3 握手前发送请求。可在高级设置中指定 IP 和端口。</sys:String>
+    <sys:String x:Key="Loc_aeTestUpload">上传测试</sys:String>
+    <sys:String x:Key="Loc_aetherMasqueSniPresetLabel">SNI 预设</sys:String>
+    <sys:String x:Key="Loc_aetherSniScanning">正在检查 TLS 握手…</sys:String>
+    <sys:String x:Key="Loc_aetherSniFound">已保存 {0} · 1 MiB 用时 {1} 毫秒 · {2}/{3} 成功</sys:String>
+    <sys:String x:Key="Loc_aeProbeEngine">正在启动 Aether</sys:String>
+    <sys:String x:Key="Loc_aeProbeTunnel">MASQUE / HTTPS</sys:String>
+    <sys:String x:Key="Loc_aeProbeUpload">上传 · 1 MiB</sys:String>
+    <sys:String x:Key="Loc_aetherSniNone">上传未完成，设置未变。</sys:String>
+    <sys:String x:Key="Loc_aeTestOffline">请先断开连接并确保已有 MASQUE 身份。</sys:String>
+    <sys:String x:Key="Loc_aeProbeResults">上传测试结果</sys:String>
+    <sys:String x:Key="Loc_aeProbeAll">测试全部预设和自定义 SNI</sys:String>
+    <sys:String x:Key="Loc_aeProbeStopped">测试已停止，设置未变。</sys:String>
+    <sys:String x:Key="Loc_aeUploadHint">断开连接后测试最多四个名称或整个列表。每次通过 MASQUE 向 Cloudflare 上传 1 MiB。完成后保存最快成功项。再次点击取消。</sys:String>
+    <sys:String x:Key="Loc_cmGoolDesc">WireGuard 通过 MASQUE 传输。可以在高级设置中启用公共 NAT64。</sys:String>
+    <sys:String x:Key="Loc_aetherGoolNat64Title">公共 NAT64 中继</sys:String>
+    <sys:String x:Key="Loc_aetherGoolNat64Desc">关闭时仍保留两层隧道。使用公共中继可能会更改出口国家并降低上传速度。</sys:String>
 </ResourceDictionary>
 

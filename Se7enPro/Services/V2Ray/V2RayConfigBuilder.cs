@@ -434,7 +434,9 @@ internal static class V2RayConfigBuilder
             {
                 path = c.Path ?? "/",
                 host = xhttpHost,
-                mode = network is "xhttp" or "splithttp" ? "auto" : "stream-one"
+                mode = network is "xhttp" or "splithttp"
+                    ? (string.IsNullOrWhiteSpace(c.XHttpMode) ? "auto" : c.XHttpMode.Trim())
+                    : "stream-one"
             };
         }
         else if (network == "ws")

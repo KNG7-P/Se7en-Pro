@@ -70,7 +70,7 @@
     <sys:String x:Key="Loc_aetherQuic">پروتکل QUIC (HTTP/3)</sys:String>
     <sys:String x:Key="Loc_aetherQuicDesc">فعال‌سازی HTTP/3 (QUIC روی UDP). در حالت خاموش از HTTP/2 (TCP) استفاده می‌شود.</sys:String>
     <sys:String x:Key="Loc_aetherMasqueSni">دامنه MASQUE SNI</sys:String>
-    <sys:String x:Key="Loc_aetherMasqueSniDesc">یک یا چند دامنه SNI برای دور زدن فیلتر MASQUE روی IPv4 (با کاما جدا کنید، مثلاً chatgpt.com,github.com). خالی = چرخش خودکار Aether.</sys:String>
+    <sys:String x:Key="Loc_aetherMasqueSniDesc">یک یا چند نام SNI برای MASQUE وارد کنید و با ویرگول انگلیسی جدا کنید. برای چرخش خودکار کادر را خالی بگذارید.</sys:String>
     <sys:String x:Key="Loc_aetherScanBalanced">متعادل (پیشنهادی)</sys:String>
     <sys:String x:Key="Loc_aetherScanIronclad">فوق‌مقاوم (Ironclad)</sys:String>
     <sys:String x:Key="Loc_aetherScanMode">حالت اسکن IP لبه (Edge)</sys:String>
@@ -1091,9 +1091,9 @@
 
     <!-- Aether 2.3.0 -->
     <sys:String x:Key="Loc_aetherGoolMode">حالت gool</sys:String>
-    <sys:String x:Key="Loc_aetherGoolMasque">WireGuard روی MASQUE (خروجی خارجی)</sys:String>
+    <sys:String x:Key="Loc_aetherGoolMasque">WireGuard over MASQUE</sys:String>
     <sys:String x:Key="Loc_aetherGoolClassic">WARP-in-WARP کلاسیک</sys:String>
-    <sys:String x:Key="Loc_aetherGoolHintMasque">وایرگارد درون MASQUE از طریق NAT64 متصل می‌شود تا IP خروجی خارجی باشد. تنظیمات دستی زیر استفاده نمی‌شوند.</sys:String>
+    <sys:String x:Key="Loc_aetherGoolHintMasque">وایرگارد از داخل MASQUE عبور می‌کند. در تنظیمات پیشرفته می‌توانید NAT64 عمومی را فعال کنید.</sys:String>
     <sys:String x:Key="Loc_aetherGoolHintClassic">WARP تونل‌شده درون WARP. لایه بیرونی و داخلی در پایین تنظیم می‌شوند.</sys:String>
     <sys:String x:Key="Loc_aetherGoolFragment">تقسیم ClientHello روی gool</sys:String>
     <sys:String x:Key="Loc_aetherGoolFragmentDesc">مسیرهای gool روی MASQUE سوار می‌شوند؛ تکه‌تکه‌سازی ClientHello به عبور از فیلتر نام سرور کمک می‌کند.</sys:String>
@@ -1280,7 +1280,7 @@
     <sys:String x:Key="Loc_foxyEnterCharsHint">حروف را بنویسید</sys:String>
     <sys:String x:Key="Loc_foxyContinue">ادامه</sys:String>
 
-    <sys:String x:Key="Loc_cmGoolDesc">هویت WireGuard WARP داخل تونل MASQUE ارسال می‌شود تا خروج واقعی از سرورهای خارجی Cloudflare باشد. حالت کلاسیک WARP-in-WARP در تنظیمات قابل تغییر است.</sys:String>
+    <sys:String x:Key="Loc_cmGoolDesc">وایرگارد از داخل MASQUE عبور می‌کند. در تنظیمات پیشرفته می‌توانید NAT64 عمومی را فعال کنید.</sys:String>
     <sys:String x:Key="Loc_cmWarpOverV2RayDesc">اتصال WARP روی بستر HTTP/2 از طریق کانفیگ V2Ray شما؛ مناسب شبکه‌هایی که سرورهای WARP را مستقیماً بسته‌اند.</sys:String>
     <sys:String x:Key="Loc_cmMimDesc">دو لایه MASQUE روی هم برای تغییر مسیر خروجی و دور زدن محدودیت‌های شبکه.</sys:String>
     <sys:String x:Key="Loc_cmPsiphonFoxyDesc">دولایه: ترافیک Psiphon از داخل تونل Firefox VPN (Foxy) رد می‌شود.</sys:String>
@@ -1470,19 +1470,22 @@
     <sys:String x:Key="Loc_foxyPingNone">هیچ سروری پاسخ نداد</sys:String>
 
     <!-- Aether MASQUE SNI presets & auto-scanner -->
-    <sys:String x:Key="Loc_aetherMasqueSniPresetLabel">انتخاب سریع از لیست دامنه‌های سالم</sys:String>
+    <sys:String x:Key="Loc_aetherMasqueSniPresetLabel">انتخاب از نام‌های پیشنهادی</sys:String>
     <sys:String x:Key="Loc_aetherSniDefaultOption">پیش‌فرض (www.cloudflare.com)</sys:String>
-    <sys:String x:Key="Loc_aetherSniScanning">در حال اسکن بهترین SNI...</sys:String>
-    <sys:String x:Key="Loc_aetherSniFound">بهترین SNI: {0} ({1} میلی‌ثانیه) · {2} از {3} فعال</sys:String>
-    <sys:String x:Key="Loc_aetherSniNone">هیچ SNI سالمی روی IPv4 پیدا نشد. IPv6 را امتحان کنید یا دستی وارد کنید.</sys:String>
+    <sys:String x:Key="Loc_aetherSniScanning">در حال بررسی اتصال اولیهٔ TLS…</sys:String>
+    <sys:String x:Key="Loc_aetherSniFound">نام {0} ذخیره شد · یک مگابایت در {1} میلی‌ثانیه · {2} از {3} موفق</sys:String>
+    <sys:String x:Key="Loc_aeProbeEngine">راه‌اندازی اتر</sys:String>
+    <sys:String x:Key="Loc_aeProbeTunnel">MASQUE / HTTPS</sys:String>
+    <sys:String x:Key="Loc_aeProbeUpload">آپلود · ۱ مگابایت</sys:String>
+    <sys:String x:Key="Loc_aetherSniNone">هیچ آپلودی کامل نشد. تنظیمات تغییر نکرد.</sys:String>
     <sys:String x:Key="Loc_ScanningFoxyMtu">در حال اسکن بهترین MTU برای Foxy…</sys:String>
 
     <!-- Aether v2.5.0 H3 handshake-via & gool NAT64 -->
     <sys:String x:Key="Loc_aetherHandshakeViaTitle">آی‌پی خارجی در H3 (--handshake-via)</sys:String>
     <sys:String x:Key="Loc_aetherHandshakeViaHintActive">هندشیک اولیه از طریق کشور/پراکسی خارجی (مثلاً DE) انجام شده و ترافیک با QUIC Migration با سرعت کامل به اینترنت مستقیم منتقل می‌شود (کد کشور = سایفون یا آدرس پراکسی).</sys:String>
     <sys:String x:Key="Loc_aetherHandshakeViaHintNeedH3">برای استفاده از تغییر مسیر QUIC (--handshake-via)، پروتکل انتقال را روی HTTP/3 (QUIC) بگذارید.</sys:String>
-    <sys:String x:Key="Loc_aetherGoolNat64Title">کشور خروجی WireGuard over MASQUE (NAT64)</sys:String>
-    <sys:String x:Key="Loc_aetherGoolNat64Desc">اتصال داخلی WireGuard را از NAT64 کشور انتخاب‌شده عبور می‌دهد تا IP خروجی همان کشور شود.</sys:String>
+    <sys:String x:Key="Loc_aetherGoolNat64Title">واسطهٔ عمومی NAT64</sys:String>
+    <sys:String x:Key="Loc_aetherGoolNat64Desc">در حالت خاموش هر دو تونل برقرار می‌مانند. واسطهٔ عمومی ممکن است کشور خروجی را تغییر دهد و سرعت آپلود را کم کند.</sys:String>
     <sys:String x:Key="Loc_aetherNat64Auto">خودکار (NL، GB، FI، US)</sys:String>
     <sys:String x:Key="Loc_aetherNat64Off">خاموش (مستقیم)</sys:String>
     <sys:String x:Key="Loc_aetherNat64NL">هلند (NL)</sys:String>
@@ -1493,4 +1496,36 @@
     <sys:String x:Key="Loc_aetherPresetFrance">فرانسه (FR)</sys:String>
     <sys:String x:Key="Loc_aetherPresetSweden">سوئد (SE)</sys:String>
     <sys:String x:Key="Loc_aetherGoolHomeRegionHint">کشور خروجی WireGuard over MASQUE از طریق NAT64 (هلند، انگلیس، فنلاند یا آمریکا). حالت خودکار به‌صورت اتوماتیک انتخاب می‌کند.</sys:String>
+    <sys:String x:Key="Loc_TorChainInfo">پل سفارشی تور را هر کدام در یک خط وارد کنید. این فهرست با تنظیمات تور مشترک است. برای تور مستقیم خالی بگذارید.</sys:String>
+    <sys:String x:Key="Loc_VpnGateInfo">خروجی داوطلبانه می‌تواند ترافیک رمزنگاری‌نشده را ببیند. خانگی بودن IP یا دسترسی به سایت‌ها تضمین نمی‌شود. فهرست سرورها و اتصال از WARP عبور می‌کنند.</sys:String>
+    <sys:String x:Key="Loc_aeAdvanced">تنظیمات پیشرفته</sys:String>
+    <sys:String x:Key="Loc_aeModeScope">این حالت روش اسکن و پروفایل نویز پروتکل انتخابی را تنظیم می‌کند. اندازهٔ بافرها جداگانه مدیریت می‌شود.</sys:String>
+    <sys:String x:Key="Loc_aeMode">حالت اتصال</sys:String>
+    <sys:String x:Key="Loc_aetherResilientMode">مقاوم در برابر اختلال</sys:String>
+    <sys:String x:Key="Loc_aeCustom">تنظیمات دستی اسکن و نویز فعال است.</sys:String>
+    <sys:String x:Key="Loc_aeFixedPeer">آدرس دستی فعال است. برای اسکن خودکار، آدرس را از تنظیمات پیشرفته پاک کنید.</sys:String>
+    <sys:String x:Key="Loc_aeForcedH2">این پراکسی یا تونل از HTTP/2 استفاده می‌کند.</sys:String>
+    <sys:String x:Key="Loc_aeApiFragment">فقط برای درخواست‌های ثبت‌نام است و روی داده‌های WireGuard اثر ندارد.</sys:String>
+    <sys:String x:Key="Loc_aeIdentityStatus">وضعیت هویت‌ها</sys:String>
+    <sys:String x:Key="Loc_aeAuto">خودکار</sys:String>
+    <sys:String x:Key="Loc_aeNormal">معمولی</sys:String>
+    <sys:String x:Key="Loc_aeStrong">قوی</sys:String>
+    <sys:String x:Key="Loc_aeDetailedNoise">همهٔ پروفایل‌های نویز</sys:String>
+    <sys:String x:Key="Loc_aeManualNoise">پروفایل دستی</sys:String>
+    <sys:String x:Key="Loc_aeIdentityHelp">حالت خودکار هویت ذخیره‌شده، تونل فعال، رله‌های تنظیم‌شده، اتصال مستقیم و پروکسی‌های موقت را امتحان می‌کند. Direct از پروکسی سیستم استفاده نمی‌کند.</sys:String>
+    <sys:String x:Key="Loc_TerminalProxy">نمایش تنظیمات پروکسی پاورشل</sys:String>
+    <sys:String x:Key="Loc_TerminalScope">این خطوط را در پنجرهٔ جدید پاورشل اجرا کنید. برای بازگشت به حالت قبل، پنجره را ببندید. آی‌پی خروجی تغییر نمی‌کند.</sys:String>
+    <sys:String x:Key="Loc_TerminalConnect">ابتدا وصل شوید.</sys:String>
+    <sys:String x:Key="Loc_ProtonAetherHint">در اتصال بعدی، پروفایل و هویت WARP اتر با نشست مهمان جداگانهٔ Proton استفاده می‌شود. فقط IPv4.</sys:String>
+    <sys:String x:Key="Loc_VpnGateLanternInfo">خروجی داوطلبانه می‌تواند ترافیک رمزنگاری‌نشده را ببیند. خانگی بودن IP یا دسترسی به سایت‌ها تضمین نمی‌شود. فهرست سرورها و اتصال از Lantern عبور می‌کنند.</sys:String>
+    <sys:String x:Key="Loc_VpnGateFoxyInfo">خروجی داوطلبانه می‌تواند ترافیک رمزنگاری‌نشده را ببیند. خانگی بودن IP یا دسترسی به سایت‌ها تضمین نمی‌شود. فهرست سرورها و اتصال از Firefox VPN (Foxy) عبور می‌کنند.</sys:String>
+    <sys:String x:Key="Loc_TorLanternInfo">ابتدا به Lantern متصل می‌شود و سپس ترافیک شبکهٔ Tor را از پراکسی SOCKS5 لنترن عبور می‌دهد.</sys:String>
+    <sys:String x:Key="Loc_aeWgStun">وایرگارد از پروفایل نویز استفاده می‌کند. برای STUN، پروتکل MASQUE و سپس HTTP/3 را انتخاب کنید و Opener را روی STUN بگذارید.</sys:String>
+    <sys:String x:Key="Loc_aeStunHint">STUN پیش از شروع ارتباط HTTP/3 یک درخواست می‌فرستد. در بخش پیشرفته می‌توانید IP و پورت را دستی وارد کنید.</sys:String>
+    <sys:String x:Key="Loc_aeTestUpload">تست آپلود</sys:String>
+    <sys:String x:Key="Loc_aeTestOffline">ابتدا اتصال را قطع کنید. داشتن شناسهٔ ذخیره‌شدهٔ MASQUE لازم است.</sys:String>
+    <sys:String x:Key="Loc_aeProbeResults">نتایج آپلود</sys:String>
+    <sys:String x:Key="Loc_aeProbeAll">تست همهٔ SNIهای فهرست و نام‌های دستی</sys:String>
+    <sys:String x:Key="Loc_aeProbeStopped">تست متوقف شد. تنظیمات تغییر نکرد.</sys:String>
+    <sys:String x:Key="Loc_aeUploadHint">در حالت قطع، حداکثر چهار نام یا کل فهرست آزمایش می‌شود. هر تست ۱ مگابایت از طریق MASQUE به Cloudflare می‌فرستد. در پایان سریع‌ترین نام موفق ذخیره می‌شود. برای لغو دوباره بزنید.</sys:String>
 </ResourceDictionary>

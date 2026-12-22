@@ -392,6 +392,8 @@ public partial class App : Application
         services.AddSingleton<FoxyAccountService>();
         services.AddSingleton<LanternEngine>();
         services.AddSingleton<VeepEngine>();
+        services.AddSingleton<VpnGateEngine>();
+        services.AddSingleton<ProtonAetherEngine>();
         services.AddSingleton<ITunnelCoreManager, ConnectionManager>();
         services.AddSingleton<ITunManager, WintunTunManager>();
         services.AddSingleton<IKillSwitchService, KillSwitchService>();

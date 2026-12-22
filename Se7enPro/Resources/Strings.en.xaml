@@ -71,7 +71,7 @@
     <sys:String x:Key="Loc_aetherQuic">QUIC Protocol (HTTP/3)</sys:String>
     <sys:String x:Key="Loc_aetherQuicDesc">Enable HTTP/3 (QUIC over UDP). When disabled, HTTP/2 (TCP) is used.</sys:String>
     <sys:String x:Key="Loc_aetherMasqueSni">MASQUE SNI</sys:String>
-    <sys:String x:Key="Loc_aetherMasqueSniDesc">SNI domain(s) for IPv4 MASQUE-H2/H3 DPI bypass (supports comma-separated list, e.g. chatgpt.com,github.com). Blank lets Aether auto-rotate.</sys:String>
+    <sys:String x:Key="Loc_aetherMasqueSniDesc">Enter one or more MASQUE SNI names separated by commas. Leave blank for automatic rotation.</sys:String>
     <sys:String x:Key="Loc_aetherScanBalanced">Balanced (Recommended)</sys:String>
     <sys:String x:Key="Loc_aetherScanIronclad">Ironclad (Ultra Resilient)</sys:String>
     <sys:String x:Key="Loc_aetherScanMode">Edge IP Scan Mode</sys:String>
@@ -1098,9 +1098,9 @@
 
     <!-- Aether 2.3.0 -->
     <sys:String x:Key="Loc_aetherGoolMode">gool mode</sys:String>
-    <sys:String x:Key="Loc_aetherGoolMasque">WireGuard over MASQUE (foreign exit)</sys:String>
+    <sys:String x:Key="Loc_aetherGoolMasque">WireGuard over MASQUE</sys:String>
     <sys:String x:Key="Loc_aetherGoolClassic">Classic WARP-in-WARP</sys:String>
-    <sys:String x:Key="Loc_aetherGoolHintMasque">WireGuard carried inside MASQUE via NAT64 so the exit IP is foreign. The manual hops below are not used.</sys:String>
+    <sys:String x:Key="Loc_aetherGoolHintMasque">WireGuard travels through MASQUE. Public NAT64 is optional in Advanced settings.</sys:String>
     <sys:String x:Key="Loc_aetherGoolHintClassic">WARP tunneled inside WARP. The outer and inner hops are configured below.</sys:String>
     <sys:String x:Key="Loc_aetherGoolFragment">Split ClientHello on gool</sys:String>
     <sys:String x:Key="Loc_aetherGoolFragmentDesc">The gool hops ride MASQUE, so a fragmented ClientHello can help where the server name is dropped.</sys:String>
@@ -1289,7 +1289,7 @@ The tunnel will drop for a moment.</sys:String>
     <sys:String x:Key="Loc_foxyEnterCharsHint">Enter characters</sys:String>
     <sys:String x:Key="Loc_foxyContinue">Continue</sys:String>
 
-    <sys:String x:Key="Loc_cmGoolDesc">A WireGuard WARP identity carried inside MASQUE, registered through that tunnel, so Cloudflare sees a foreign exit. Classic WARP-in-WARP is a setting.</sys:String>
+    <sys:String x:Key="Loc_cmGoolDesc">WireGuard travels through MASQUE. Public NAT64 is optional in Advanced settings.</sys:String>
     <sys:String x:Key="Loc_cmWarpOverV2RayDesc">Cloudflare WARP (MASQUE over HTTP/2) dialed through your selected V2Ray node, for networks that block the WARP edges outright.</sys:String>
     <sys:String x:Key="Loc_cmMimDesc">Double-hop MASQUE: MASQUE tunnelled inside MASQUE for alternate egress routes.</sys:String>
     <sys:String x:Key="Loc_cmPsiphonFoxyDesc">Multi-hop: Psiphon tunnelled inside Firefox VPN (Foxy).</sys:String>
@@ -1479,19 +1479,22 @@ The tunnel will drop for a moment.</sys:String>
     <sys:String x:Key="Loc_foxyPingNone">No servers responded</sys:String>
 
     <!-- Aether MASQUE SNI presets & auto-scanner -->
-    <sys:String x:Key="Loc_aetherMasqueSniPresetLabel">Quick pick from whitelisted SNI list</sys:String>
+    <sys:String x:Key="Loc_aetherMasqueSniPresetLabel">SNI presets</sys:String>
     <sys:String x:Key="Loc_aetherSniDefaultOption">Default (www.cloudflare.com)</sys:String>
-    <sys:String x:Key="Loc_aetherSniScanning">Scanning MASQUE SNIs...</sys:String>
-    <sys:String x:Key="Loc_aetherSniFound">Best SNI: {0} ({1} ms) · {2}/{3} working</sys:String>
-    <sys:String x:Key="Loc_aetherSniNone">No working SNI found on IPv4. Try IPv6 or enter an SNI manually.</sys:String>
+    <sys:String x:Key="Loc_aetherSniScanning">Checking TLS handshakes…</sys:String>
+    <sys:String x:Key="Loc_aetherSniFound">Saved {0} · 1 MiB in {1} ms · {2}/{3} passed</sys:String>
+    <sys:String x:Key="Loc_aeProbeEngine">Starting Aether</sys:String>
+    <sys:String x:Key="Loc_aeProbeTunnel">MASQUE / HTTPS</sys:String>
+    <sys:String x:Key="Loc_aeProbeUpload">Upload · 1 MiB</sys:String>
+    <sys:String x:Key="Loc_aetherSniNone">No upload completed. Settings unchanged.</sys:String>
     <sys:String x:Key="Loc_ScanningFoxyMtu">Scanning optimal Foxy MTU…</sys:String>
 
     <!-- Aether v2.5.0 H3 handshake-via & gool NAT64 -->
     <sys:String x:Key="Loc_aetherHandshakeViaTitle">H3 Foreign Exit Handshake (--handshake-via)</sys:String>
     <sys:String x:Key="Loc_aetherHandshakeViaHintActive">Handshake through a foreign relay/country (e.g. DE) then migrate QUIC to direct traffic at full speed. Country code uses Psiphon; or enter socks5:// / http://.</sys:String>
     <sys:String x:Key="Loc_aetherHandshakeViaHintNeedH3">Switch Transport Protocol to HTTP/3 (QUIC) to enable QUIC Connection Migration (--handshake-via).</sys:String>
-    <sys:String x:Key="Loc_aetherGoolNat64Title">WireGuard-over-MASQUE Exit Country (NAT64)</sys:String>
-    <sys:String x:Key="Loc_aetherGoolNat64Desc">Routes the inner WireGuard hop through NAT64 in NL, GB, FI or US so your exit matches that country.</sys:String>
+    <sys:String x:Key="Loc_aetherGoolNat64Title">Public NAT64 relay</sys:String>
+    <sys:String x:Key="Loc_aetherGoolNat64Desc">Off keeps both tunnel hops and avoids an extra relay. A public relay may change the exit country and slow uploads.</sys:String>
     <sys:String x:Key="Loc_aetherNat64Auto">Auto (NL, GB, FI, US)</sys:String>
     <sys:String x:Key="Loc_aetherNat64Off">Off (Direct)</sys:String>
     <sys:String x:Key="Loc_aetherNat64NL">Netherlands (NL)</sys:String>
@@ -1502,5 +1505,37 @@ The tunnel will drop for a moment.</sys:String>
     <sys:String x:Key="Loc_aetherPresetFrance">France (FR)</sys:String>
     <sys:String x:Key="Loc_aetherPresetSweden">Sweden (SE)</sys:String>
     <sys:String x:Key="Loc_aetherGoolHomeRegionHint">NAT64 exit country for WireGuard over MASQUE (NL, GB, FI, US). Auto picks automatically.</sys:String>
+    <sys:String x:Key="Loc_TorChainInfo">Optional custom bridges, one per line. Shared with Tor settings. Leave blank for direct Tor.</sys:String>
+    <sys:String x:Key="Loc_VpnGateInfo">Public volunteer relays can see unencrypted traffic. Residential IP and site access are not guaranteed. The relay list and connection use WARP.</sys:String>
+    <sys:String x:Key="Loc_aeAdvanced">Advanced settings</sys:String>
+    <sys:String x:Key="Loc_aeModeScope">This mode sets the scan strategy and noise profile for the selected protocol. Buffer sizes are managed separately.</sys:String>
+    <sys:String x:Key="Loc_aeMode">Connection mode</sys:String>
+    <sys:String x:Key="Loc_aetherResilientMode">Resilient</sys:String>
+    <sys:String x:Key="Loc_aeCustom">Custom scan and noise settings are active.</sys:String>
+    <sys:String x:Key="Loc_aeFixedPeer">Manual endpoint in use. Clear it in Advanced settings to enable scanning.</sys:String>
+    <sys:String x:Key="Loc_aeForcedH2">Using HTTP/2 for this proxy or tunnel.</sys:String>
+    <sys:String x:Key="Loc_aeApiFragment">Applies to registration requests, not WireGuard data.</sys:String>
+    <sys:String x:Key="Loc_aeIdentityStatus">Identity status</sys:String>
+    <sys:String x:Key="Loc_aeAuto">Automatic</sys:String>
+    <sys:String x:Key="Loc_aeNormal">Normal</sys:String>
+    <sys:String x:Key="Loc_aeStrong">Strong</sys:String>
+    <sys:String x:Key="Loc_aeDetailedNoise">All noise profiles</sys:String>
+    <sys:String x:Key="Loc_aeManualNoise">Custom profile</sys:String>
+    <sys:String x:Key="Loc_aeIdentityHelp">Automatic tries stored identities, active tunnels, configured relays, Direct and temporary proxies. Direct skips the system proxy.</sys:String>
+    <sys:String x:Key="Loc_TerminalProxy">Show PowerShell proxy settings</sys:String>
+    <sys:String x:Key="Loc_TerminalScope">Use these lines in a new PowerShell window. Close the window to reset. This does not change your exit IP.</sys:String>
+    <sys:String x:Key="Loc_TerminalConnect">Connect first.</sys:String>
+    <sys:String x:Key="Loc_ProtonAetherHint">Next connection uses the selected Aether profile and its WARP identity with a separate Proton guest session. IPv4 only.</sys:String>
+    <sys:String x:Key="Loc_VpnGateLanternInfo">Public volunteer relays can see unencrypted traffic. Residential IP and site access are not guaranteed. The relay list and connection use Lantern.</sys:String>
+    <sys:String x:Key="Loc_VpnGateFoxyInfo">Public volunteer relays can see unencrypted traffic. Residential IP and site access are not guaranteed. The relay list and connection use Firefox VPN (Foxy).</sys:String>
+    <sys:String x:Key="Loc_TorLanternInfo">Connects to Lantern first, then routes Tor circuits through Lantern's SOCKS5 proxy.</sys:String>
+    <sys:String x:Key="Loc_aeWgStun">WireGuard uses noise profiles. For STUN, choose MASQUE → HTTP/3 → Opener.</sys:String>
+    <sys:String x:Key="Loc_aeStunHint">STUN sends a request before the HTTP/3 handshake. Set an optional IP and port under Advanced settings.</sys:String>
+    <sys:String x:Key="Loc_aeTestUpload">Upload test</sys:String>
+    <sys:String x:Key="Loc_aeTestOffline">Disconnect first. A saved MASQUE identity is required.</sys:String>
+    <sys:String x:Key="Loc_aeProbeResults">Upload results</sys:String>
+    <sys:String x:Key="Loc_aeProbeAll">Test all SNI presets and custom names</sys:String>
+    <sys:String x:Key="Loc_aeProbeStopped">Stopped. Settings unchanged.</sys:String>
+    <sys:String x:Key="Loc_aeUploadHint">While disconnected, test up to four names or the full list. Each upload sends 1 MiB to Cloudflare via MASQUE. The fastest successful name is saved when testing finishes. Click again to cancel.</sys:String>
 </ResourceDictionary>
 

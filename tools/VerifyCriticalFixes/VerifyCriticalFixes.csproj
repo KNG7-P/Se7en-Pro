@@ -17,6 +17,10 @@
   <ItemGroup>
     <!-- The units under test. StartupReaper is included so its kill predicate can be
          exercised against the real running process table. -->
+    <Compile Include="../../Se7enPro/Services/TerminalProxy.cs" LinkBase="Units" />
+    <Compile Include="../../Se7enPro/Services/ProtonProxyProfile.cs" LinkBase="Units" />
+    <Compile Include="../../Se7enPro/Services/VpnGateConfig.cs" LinkBase="Units" />
+    <Compile Include="../../Se7enPro/Services/SocksProbe.cs" LinkBase="Units" />
     <Compile Include="..\..\Se7enPro\Services\StartupReaper.cs" LinkBase="Units" />
     <!-- BuildIdentity is the single source of the app folder / mutex / WFP sublayer
          names that StartupReaper and the tests assert against. -->

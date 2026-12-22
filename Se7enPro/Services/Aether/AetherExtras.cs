@@ -10,7 +10,66 @@ namespace Se7enPro.Services;
 
 internal static class AetherExtras
 {
+    internal static string OuterProfile(UserSettings s)
+    {
+
+        var profile = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            s.AetherProtocol, s.AetherMasqueSni, s.AetherMasqueTransport, s.AetherMasqueOpener,
+            s.AetherGoolMode, s.AetherGoolNat64, s.AetherGoolPeer, s.AetherWiwOuterPeer, s.AetherWiwInnerPeer,
+            s.AetherMimOuterPeer, s.AetherMimInnerPeer, s.AetherManualPeer, s.AetherEndpointMasque,
+            s.AetherEndpointWireguard, s.AetherEndpointWarp, s.AetherEndpointMim,
+            s.AetherIpVersionMasque, s.AetherIpVersionWireguard, s.AetherIpVersionWarp, s.AetherIpVersionMim,
+            s.AetherScanModeMasque, s.AetherScanModeWireguard, s.AetherScanModeWarp, s.AetherScanModeMim,
+            s.AetherNoizeMasque, s.AetherNoizeWireguard, s.AetherNoizeWarp, s.AetherNoizeMim,
+            s.AetherFragment, s.AetherFragmentWireguard, s.AetherGoolFragment, s.AetherEch
+        });
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(profile));
+    }
+
+    internal static ConnectionMethod[] OuterOrder(ConnectionMethod preferred, string? last)
+    {
+        var candidates = new[] { preferred, ConnectionMethod.Masque, ConnectionMethod.WireGuard,
+            ConnectionMethod.WarpOnWarp };
+        return candidates.Distinct().OrderByDescending(m => m.ToString() == last).ToArray();
+    }
+
+    private static string OuterHistoryPath(ConnectionMethod chain) => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        BuildIdentity.AppFolderName, "aether", $"outer-{(int)chain}.txt");
+
+    internal static string? ReadOuter(ConnectionMethod chain, string profile)
+    {
+        try
+        {
+            var path = OuterHistoryPath(chain);
+            if (!File.Exists(path) || File.GetLastWriteTimeUtc(path) < DateTime.UtcNow.AddDays(-7)) return null;
+            var parts = File.ReadAllLines(path);
+            return parts.Length == 2 && parts[0] == profile ? parts[1] : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    internal static void RememberOuter(ConnectionMethod chain, string profile, ConnectionMethod winner)
+    {
+        try
+        {
+            var path = OuterHistoryPath(chain);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllLines(path, new[] { profile, winner.ToString() });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
     internal static List<string> AppliedOptionalFlags { get; } = new();
+
+    internal static void ConfigureGoolBuffers(IDictionary<string, string> env, UserSettings s, ConnectionMethod method)
+    {
+        if (method != ConnectionMethod.WarpOnWarp || IsClassicGool(s)) return;
+
+        env["AETHER_PERF_PROFILE"] = "high";
+        env["AETHER_NETSTACK_TCP_TX"] = "16384";
+    }
 
     internal static bool IsGoolH2(UserSettings s) =>
         string.Equals((s.AetherGoolMode ?? "").Trim(), "masque_h2",
@@ -122,6 +181,23 @@ internal static class AetherExtras
         return s.AetherMasqueQuic ? "h3" : "h2";
     }
 
+    internal static string NormalizeOpener(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        "stun" => "stun",
+        "quic-v2" => "quic-v2",
+        "off" => "off",
+        _ => "auto"
+    };
+
+    internal static void AddH3Opener(List<string> args, string? value, string exePath)
+    {
+        var opener = NormalizeOpener(value);
+        if (opener == "auto" || !args.Contains("--h3") || !AetherCapabilities.Supports(exePath, "--opener"))
+            return;
+        args.Add("--opener");
+        args.Add(opener);
+    }
+
     internal static string EffectiveTransport(UserSettings s, bool hasUpstream) =>
         hasUpstream ? "h2"
         : NormalizeAetherTransport(s) == "h3" ? "h3" : "h2";
@@ -215,6 +291,12 @@ internal static class AetherExtras
         }
     }
 
+    internal static string ResolveMasqueSni(string? configuredSni)
+    {
+        var trimmed = (configuredSni ?? "").Trim();
+        return trimmed.Length > 0 ? trimmed : MasqueSniProbe.DefaultMasqueSniList;
+    }
+
     internal static void AddOptional(
         List<string> args, UserSettings s, string exePath, ConnectionMethod method,
         Action<string>? note = null)
@@ -223,6 +305,8 @@ internal static class AetherExtras
 
         var hasUpstream = args.Contains("--upstream");
         var surface = TlsSurfaceFor(s, method, hasUpstream);
+
+        if (surface != TlsSurface.None && args.Contains("--h2")) surface = TlsSurface.Http2;
 
         if (s.AetherEch && surface != TlsSurface.None)
         {
@@ -261,18 +345,23 @@ internal static class AetherExtras
             note?.Invoke($"ECH not applicable: {UnavailableReason(surface, "--ech").ToLowerInvariant()}");
         }
 
-        if (!string.IsNullOrWhiteSpace(s.AetherMasqueSni) && surface != TlsSurface.None
-            && AetherCapabilities.Supports(exePath, "--masque-sni"))
+        var hasCustomSni = !string.IsNullOrWhiteSpace(s.AetherMasqueSni);
+        if (surface != TlsSurface.None && AetherCapabilities.Supports(exePath, "--masque-sni"))
         {
+            var resolvedSni = ResolveMasqueSni(s.AetherMasqueSni);
             args.Add("--masque-sni");
-            args.Add(s.AetherMasqueSni.Trim());
-            AppliedOptionalFlags.Add($"masque-sni={s.AetherMasqueSni.Trim()}");
-            note?.Invoke($"MASQUE SNI {s.AetherMasqueSni.Trim()}");
+            args.Add(resolvedSni);
+            if (hasCustomSni)
+            {
+                AppliedOptionalFlags.Add($"masque-sni={resolvedSni}");
+                note?.Invoke($"MASQUE SNI {resolvedSni}");
+            }
         }
 
         var handshakeVia = (s.AetherHandshakeVia ?? "").Trim();
         if (handshakeVia.Length > 0
             && surface == TlsSurface.Http3
+            && !args.Contains("-6")
             && AetherCapabilities.Supports(exePath, "--handshake-via"))
         {
             var normalized = handshakeVia.Contains("://", StringComparison.Ordinal)
@@ -299,14 +388,18 @@ internal static class AetherExtras
         }
 
         var goolNat64 = (s.AetherGoolNat64 ?? "").Trim();
-        if (goolNat64.Length > 0
-            && method == ConnectionMethod.WarpOnWarp
+
+        if (goolNat64.Length == 0) goolNat64 = "off";
+        if (method == ConnectionMethod.WarpOnWarp
             && !IsClassicGool(s)
             && AetherCapabilities.Supports(exePath, "--nat64"))
         {
-            var normalized = goolNat64.Contains('/') || string.Equals(goolNat64, "off", StringComparison.OrdinalIgnoreCase)
-                ? goolNat64
-                : goolNat64.ToUpperInvariant();
+            var normalized = goolNat64.ToLowerInvariant() switch
+            {
+                "off" => "off",
+                "auto" => "auto",
+                _ => goolNat64.Contains('/') ? goolNat64 : goolNat64.ToUpperInvariant()
+            };
             args.Add("--nat64");
             args.Add(normalized);
             AppliedOptionalFlags.Add($"nat64={normalized}");
@@ -489,22 +582,6 @@ internal static class AetherExtras
             StageTorSupportFiles();
         }
 
-        var effectiveExitLoc = method switch
-        {
-            ConnectionMethod.WireGuard => !string.IsNullOrWhiteSpace(s.AetherExitLocWireguard) ? s.AetherExitLocWireguard : s.AetherExitLoc,
-            ConnectionMethod.WarpOnWarp => !string.IsNullOrWhiteSpace(s.AetherExitLocWarp) ? s.AetherExitLocWarp : s.AetherExitLoc,
-            ConnectionMethod.MasqueInMasque => !string.IsNullOrWhiteSpace(s.AetherExitLocMim) ? s.AetherExitLocMim : s.AetherExitLoc,
-            _ => !string.IsNullOrWhiteSpace(s.AetherExitLocMasque) ? s.AetherExitLocMasque : s.AetherExitLoc,
-        };
-        if (s.AetherExitLocSecs > 0
-            && AetherCapabilities.Supports(exePath, "--exit-loc-secs")
-            && !string.IsNullOrWhiteSpace(effectiveExitLoc))
-        {
-            args.Add("--exit-loc-secs");
-            args.Add(Math.Clamp(s.AetherExitLocSecs, 10, 3600).ToString());
-            AppliedOptionalFlags.Add($"exit-loc-secs={s.AetherExitLocSecs}");
-            note?.Invoke($"exit country rechecked every {s.AetherExitLocSecs}s");
-        }
     }
 
     internal static void StageTorSupportFiles()
@@ -566,7 +643,7 @@ internal static class AetherExtras
         return isChained ? $"chain-{baseKey}" : baseKey;
     }
 
-    internal static void RestoreLastConn(string workDir, string bucketKey, bool cacheEnabled)
+    internal static void RestoreLastConn(string workDir, string bucketKey, bool cacheEnabled, Action<string>? note = null)
     {
         try
         {
@@ -581,21 +658,53 @@ internal static class AetherExtras
                 return;
             }
 
-            if (Directory.Exists(bucketDir))
+            var saved = Directory.Exists(bucketDir)
+                ? Directory.GetFiles(bucketDir, "*-lastconn.toml", SearchOption.TopDirectoryOnly)
+                : Array.Empty<string>();
+            if (saved.Length > 0)
             {
-                DeleteLiveLastConnFiles(workDir);
-                foreach (var src in Directory.GetFiles(bucketDir, "*-lastconn.toml", SearchOption.TopDirectoryOnly))
-                {
-                    var dst = Path.Combine(workDir, Path.GetFileName(src));
-                    File.Copy(src, dst, overwrite: true);
-                }
+                foreach (var src in saved)
+                    CopyLastConn(src, Path.Combine(workDir, Path.GetFileName(src)));
+                foreach (var live in Directory.GetFiles(workDir, "*-lastconn.toml"))
+                    if (!File.Exists(Path.Combine(bucketDir, Path.GetFileName(live)))) File.Delete(live);
             }
             else if (Directory.Exists(cacheRoot))
             {
                 DeleteLiveLastConnFiles(workDir);
             }
+            note?.Invoke(Directory.GetFiles(workDir, "*-lastconn.toml").Length > 0
+                ? $"Edge cache ({bucketKey}) available for Aether validation."
+                : $"No saved edge for {bucketKey}.");
         }
-        catch { }
+        catch (Exception ex) { note?.Invoke($"Edge cache restore failed ({ex.GetType().Name})."); }
+    }
+
+    internal static IPEndPoint? SavedMasqueEdge(string workDir)
+    {
+        try
+        {
+            foreach (var line in File.ReadLines(Path.Combine(workDir, "aether-masque-lastconn.toml")).Take(32))
+            {
+                var pair = line.Split('=', 2);
+                if (pair.Length == 2 && pair[0].Trim() == "peer" &&
+                    IPEndPoint.TryParse(pair[1].Trim().Trim('"'), out var peer) && peer.Port > 0)
+                    return peer;
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return null;
+    }
+
+    private static void CopyLastConn(string src, string dst)
+    {
+        var temp = dst + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.Copy(src, temp);
+            if (new FileInfo(temp).Length > 0) File.Move(temp, dst, overwrite: true);
+        }
+        finally { File.Delete(temp); }
     }
 
     internal static void SnapshotLastConn(string? workDir, string? bucketKey)
@@ -613,7 +722,7 @@ internal static class AetherExtras
             foreach (var src in live)
             {
                 var dst = Path.Combine(bucketDir, Path.GetFileName(src));
-                File.Copy(src, dst, overwrite: true);
+                CopyLastConn(src, dst);
             }
         }
         catch { }

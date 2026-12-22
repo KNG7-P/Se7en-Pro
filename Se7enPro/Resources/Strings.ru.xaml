@@ -71,7 +71,7 @@
     <sys:String x:Key="Loc_aetherQuic">Протокол QUIC (HTTP/3)</sys:String>
     <sys:String x:Key="Loc_aetherQuicDesc">Включить HTTP/3 (QUIC через UDP). При отключении используется HTTP/2 (TCP).</sys:String>
     <sys:String x:Key="Loc_aetherMasqueSni">MASQUE SNI</sys:String>
-    <sys:String x:Key="Loc_aetherMasqueSniDesc">Домен SNI для обхода DPI (по умолчанию: www.cloudflare.com)</sys:String>
+    <sys:String x:Key="Loc_aetherMasqueSniDesc">Введите имена SNI для MASQUE через запятую. Оставьте поле пустым для автоматического выбора.</sys:String>
     <sys:String x:Key="Loc_aetherScanBalanced">Сбалансированный (Рекомендуется)</sys:String>
     <sys:String x:Key="Loc_aetherScanIronclad">Непробиваемый (ультра-стойкий)</sys:String>
     <sys:String x:Key="Loc_aetherScanMode">Режим сканирования узлов</sys:String>
@@ -1098,9 +1098,9 @@
 
     <!-- Aether 2.3.0 -->
     <sys:String x:Key="Loc_aetherGoolMode">режим gool</sys:String>
-    <sys:String x:Key="Loc_aetherGoolMasque">WARP внутри MASQUE (внешний выход)</sys:String>
+    <sys:String x:Key="Loc_aetherGoolMasque">WireGuard over MASQUE</sys:String>
     <sys:String x:Key="Loc_aetherGoolClassic">Классический WARP-в-WARP</sys:String>
-    <sys:String x:Key="Loc_aetherGoolHintMasque">WARP переносится внутри MASQUE и регистрируется через этот туннель, поэтому выходной адрес внешний. Ручные хопы ниже не используются.</sys:String>
+    <sys:String x:Key="Loc_aetherGoolHintMasque">WireGuard работает через MASQUE. Публичный NAT64 можно включить в дополнительных настройках.</sys:String>
     <sys:String x:Key="Loc_aetherGoolHintClassic">WARP внутри WARP. Внешний и внутренний хопы настраиваются ниже.</sys:String>
     <sys:String x:Key="Loc_aetherGoolFragment">Дробление ClientHello на gool</sys:String>
     <sys:String x:Key="Loc_aetherGoolFragmentDesc">Хопы gool идут по MASQUE, поэтому дробление ClientHello помогает там, где отбрасывается имя сервера.</sys:String>
@@ -1252,5 +1252,47 @@
 
 Туннель на мгновение прервётся.</sys:String>
     <sys:String x:Key="Loc_Thisprofileisfull">Этот профиль заполнен.</sys:String>
+    <sys:String x:Key="Loc_TorChainInfo">По одному мосту в строке. Список общий с Tor. Оставьте пустым для прямого подключения к Tor.</sys:String>
+    <sys:String x:Key="Loc_VpnGateInfo">Волонтёры могут видеть незашифрованный трафик. Домашний IP и доступ к сайтам не гарантированы. Список и соединение идут через WARP.</sys:String>
+    <sys:String x:Key="Loc_aeAdvanced">Расширенные настройки</sys:String>
+    <sys:String x:Key="Loc_aeModeScope">Режим задаёт способ сканирования и профиль шума для выбранного протокола. Размеры буферов регулируются отдельно.</sys:String>
+    <sys:String x:Key="Loc_aeMode">Режим подключения</sys:String>
+    <sys:String x:Key="Loc_aetherResilientMode">Устойчивый</sys:String>
+    <sys:String x:Key="Loc_aeCustom">Выбраны свои параметры поиска и шума.</sys:String>
+    <sys:String x:Key="Loc_aeFixedPeer">Задан адрес. Удалите его в расширенных настройках для поиска.</sys:String>
+    <sys:String x:Key="Loc_aeForcedH2">Для этого прокси или туннеля используется HTTP/2.</sys:String>
+    <sys:String x:Key="Loc_aeApiFragment">Только для регистрации, не для данных WireGuard.</sys:String>
+    <sys:String x:Key="Loc_aeIdentityStatus">Статус профилей</sys:String>
+    <sys:String x:Key="Loc_aeAuto">Авто</sys:String>
+    <sys:String x:Key="Loc_aeNormal">Обычный</sys:String>
+    <sys:String x:Key="Loc_aeStrong">Сильный</sys:String>
+    <sys:String x:Key="Loc_aeDetailedNoise">Все профили шума</sys:String>
+    <sys:String x:Key="Loc_aeManualNoise">Свой профиль</sys:String>
+    <sys:String x:Key="Loc_aeIdentityHelp">Автовыбор проверяет сохранённые ключи, активный туннель, ретрансляторы, прямой доступ и временные прокси. Direct обходит системный прокси.</sys:String>
+    <sys:String x:Key="Loc_TerminalProxy">Показать настройки прокси PowerShell</sys:String>
+    <sys:String x:Key="Loc_TerminalScope">Выполните эти строки в новом окне PowerShell. Для сброса закройте окно. Выходной IP не изменится.</sys:String>
+    <sys:String x:Key="Loc_TerminalConnect">Сначала подключитесь.</sys:String>
+    <sys:String x:Key="Loc_ProtonAetherHint">При следующем подключении используются профиль и идентификатор WARP из Aether и отдельная гостевая сессия Proton. Только IPv4.</sys:String>
+    <sys:String x:Key="Loc_VpnGateLanternInfo">Публичные волонтёрские реле могут видеть незашифрованный трафик. Резидентский IP и доступ к сайтам не гарантируются. Список и подключение идут через Lantern.</sys:String>
+    <sys:String x:Key="Loc_VpnGateFoxyInfo">Публичные волонтёрские реле могут видеть незашифрованный трафик. Резидентский IP и доступ к сайтам не гарантируются. Список и подключение идут через Firefox VPN (Foxy).</sys:String>
+    <sys:String x:Key="Loc_TorLanternInfo">Сначала подключается к Lantern, затем направляет трафик Tor через SOCKS5-прокси Lantern.</sys:String>
+    <sys:String x:Key="Loc_aeWgStun">WireGuard использует профили шума. Для STUN выберите MASQUE → HTTP/3 → Opener.</sys:String>
+    <sys:String x:Key="Loc_aeStunHint">STUN отправляет запрос перед установкой соединения HTTP/3. IP и порт можно задать в расширенных настройках.</sys:String>
+    <sys:String x:Key="Loc_aeTestUpload">Загрузка</sys:String>
+    <sys:String x:Key="Loc_aetherMasqueSniPresetLabel">Имена SNI</sys:String>
+    <sys:String x:Key="Loc_aetherSniScanning">Проверка TLS…</sys:String>
+    <sys:String x:Key="Loc_aetherSniFound">Сохранено {0} · 1 МиБ за {1} мс · {2}/{3} успешно</sys:String>
+    <sys:String x:Key="Loc_aeProbeEngine">Запуск Aether</sys:String>
+    <sys:String x:Key="Loc_aeProbeTunnel">MASQUE / HTTPS</sys:String>
+    <sys:String x:Key="Loc_aeProbeUpload">Отправка · 1 МиБ</sys:String>
+    <sys:String x:Key="Loc_aetherSniNone">Загрузка не удалась. Настройки не изменены.</sys:String>
+    <sys:String x:Key="Loc_aeTestOffline">Отключитесь. Нужен сохранённый профиль MASQUE.</sys:String>
+    <sys:String x:Key="Loc_aeProbeResults">Результаты загрузки</sys:String>
+    <sys:String x:Key="Loc_aeProbeAll">Проверить все SNI из списка и введённые имена</sys:String>
+    <sys:String x:Key="Loc_aeProbeStopped">Тест остановлен. Настройки не изменены.</sys:String>
+    <sys:String x:Key="Loc_aeUploadHint">После отключения проверяются до четырёх имён или весь список. Для каждого имени через MASQUE отправляется 1 МиБ в Cloudflare. В конце сохраняется самое быстрое успешное имя. Нажмите ещё раз для отмены.</sys:String>
+    <sys:String x:Key="Loc_cmGoolDesc">WireGuard работает через MASQUE. Публичный NAT64 можно включить в дополнительных настройках.</sys:String>
+    <sys:String x:Key="Loc_aetherGoolNat64Title">Публичный ретранслятор NAT64</sys:String>
+    <sys:String x:Key="Loc_aetherGoolNat64Desc">При отключении оба туннеля сохраняются. Ретранслятор может изменить страну выхода и замедлить отправку данных.</sys:String>
 </ResourceDictionary>
 

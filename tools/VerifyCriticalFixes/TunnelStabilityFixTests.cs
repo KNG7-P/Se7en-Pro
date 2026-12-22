@@ -15,10 +15,177 @@ internal static class TunnelStabilityFixTests
 {
     internal static async Task RunAsync()
     {
+        TestChainProfiles();
+        await TestRelayReadinessAsync();
         TestMihomoStabilityConfig();
         TestAutomaticDohFirstRelayOrder();
         await TestForwarderCoalescingAndIpv6SuppressionAsync();
         TestTunStabilitySourceContracts();
+    }
+
+    private static async Task TestRelayReadinessAsync()
+    {
+        using var server = new TcpListener(IPAddress.Loopback, 0);
+        server.Start();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var token = timeout.Token;
+        var probe = SocksProbe.WaitForTunnelAsync(((IPEndPoint)server.LocalEndpoint).Port,
+            DateTime.UtcNow.AddSeconds(12), token, httpsOnly: true);
+        using var client = await server.AcceptTcpClientAsync(token);
+        using var stream = client.GetStream();
+        var buffer = new byte[260];
+        await stream.ReadExactlyAsync(buffer.AsMemory(0, 2), token);
+        await stream.ReadExactlyAsync(buffer.AsMemory(0, buffer[1]), token);
+        await stream.WriteAsync(new byte[] { 5, 0 }, token);
+        await stream.ReadExactlyAsync(buffer.AsMemory(0, 5), token);
+        var length = buffer[4];
+        await stream.ReadExactlyAsync(buffer.AsMemory(0, length + 2), token);
+        Program.Check((buffer[length] << 8 | buffer[length + 1]) == 443, "relay readiness starts with HTTPS");
+        timeout.Cancel();
+        client.Close();
+        Program.Check(await probe == null, "a SOCKS greeting alone cannot establish relay readiness");
+    }
+
+    private static void TestChainProfiles()
+    {
+        Program.Section("Chain selection and VPN Gate profile isolation");
+        var protonSettings = new UserSettings { ChainedVpnGateOuterTransport = "wireguard" };
+        Program.Check(protonSettings.ProtonTransport() == "auto",
+            "Proton uses automatic Aether transport by default");
+        foreach (var outer in new[] { "auto", "masque", "wireguard", "warp_on_warp" })
+        {
+            protonSettings.ChainedProtonOuterTransport = outer;
+            var saved = System.Text.Json.JsonSerializer.Deserialize<UserSettings>(System.Text.Json.JsonSerializer.Serialize(protonSettings))!;
+            Program.Check(saved.ProtonTransport() == outer && saved.VpnGateTransport() == "wireguard",
+                "Proton Aether transport independent of VPN Gate: " + outer);
+        }
+        var preferred = ConnectionMethod.Masque;
+        var wg = ConnectionMethod.WireGuard;
+        var wow = ConnectionMethod.WarpOnWarp;
+        Program.Check(AetherExtras.OuterOrder(preferred, wg.ToString()).SequenceEqual(new[] { wg, preferred, wow }),
+            "Auto promotes a successful WG chain and still includes MASQUE and WoW");
+        Program.Check(AetherExtras.OuterOrder(wow, "Foxy").SequenceEqual(new[] { wow, preferred, wg }),
+            "Auto ignores invalid history and deduplicates WoW");
+        var profile = AetherExtras.OuterProfile(protonSettings);
+        protonSettings.AetherMasqueSni = "example.org";
+        Program.Check(profile != AetherExtras.OuterProfile(protonSettings), "SNI changes reset Auto priority");
+        var migrated = System.Text.Json.JsonSerializer.Deserialize<UserSettings>("""{"protonViaAether":false,"connectionMethod":"usque_proton"}""")!;
+        Program.Check(migrated.ConnectionMethod == "usque_proton" && migrated.ProtonTransport() == "auto",
+            "Old Proton settings preserve selection with the Aether default");
+        var gateSettings = new UserSettings { ChainedVeepOuterTransport = "wireguard" };
+        Program.Check(gateSettings.VpnGateTransport() == "auto", "VPN Gate defaults to independent Auto");
+        foreach (var outer in new[] { "auto", "masque", "wireguard", "warp_on_warp" })
+        {
+            gateSettings.ChainedVpnGateOuterTransport = outer;
+            var copy = System.Text.Json.JsonSerializer.Deserialize<UserSettings>(System.Text.Json.JsonSerializer.Serialize(gateSettings))!;
+            Program.Check(copy.VpnGateTransport() == outer && copy.ChainedVeepOuterTransport == "wireguard",
+                "VPN Gate outer transport round trip: " + outer);
+        }
+        gateSettings.ChainedVpnGateOuterTransport = "unknown";
+        Program.Check(gateSettings.VpnGateTransport() == "auto", "Unknown VPN Gate transport falls back to Auto");
+        foreach (var m in new[]
+        {
+            ConnectionMethod.PsiphonOverTor,
+            ConnectionMethod.TorOverLantern,
+            ConnectionMethod.VpnGateOverWarp,
+            ConnectionMethod.VpnGateOverLantern,
+            ConnectionMethod.VpnGateOverFoxy,
+            ConnectionMethod.UsqueProton,
+        })
+        {
+            Program.Check(m.IsChained() && ConnectionMethodExtensions.ParseConnectionMethod(m.ToToken()) == m &&
+                ConnectionMethodExtensions.CreateOptions().Count(x => x.Key == m.ToToken()) == 1, $"{m} selector round trip");
+        }
+        Program.Check(!ConnectionMethod.PsiphonOverTor.UsesWarp()
+            && !ConnectionMethod.TorOverLantern.UsesWarp()
+            && ConnectionMethod.VpnGateOverWarp.UsesWarp()
+            && !ConnectionMethod.VpnGateOverLantern.UsesWarp()
+            && !ConnectionMethod.VpnGateOverFoxy.UsesWarp()
+            && ConnectionMethod.VpnGateOverFoxy.IsFoxy()
+            && !ConnectionMethod.VpnGateOverLantern.IsFoxy()
+            && ConnectionMethod.UsqueProton.IsProton()
+            && ConnectionMethod.VpnGateOverLantern.IsVpnGate()
+            && ConnectionMethod.VpnGateOverFoxy.IsVpnGate()
+            && !ConnectionMethod.VpnGateOverWarp.IsVeep(), "new chain classifications");
+        Program.Check(MihomoConfigBuilder.SupportsSocksUdp(ConnectionMethod.UsqueProton)
+            && !MihomoConfigBuilder.SupportsSocksUdp(ConnectionMethod.TorOverLantern)
+            && !MihomoConfigBuilder.SupportsSocksUdp(ConnectionMethod.VpnGateOverLantern)
+            && !MihomoConfigBuilder.SupportsSocksUdp(ConnectionMethod.VpnGateOverFoxy),
+            "UDP support matches Proton/VPN Gate/Tor capabilities");
+
+        var adapter = ProtonProxyProfile.Build(1080, 1800, 1801);
+        using var doc = System.Text.Json.JsonDocument.Parse(adapter);
+        Program.Check(doc.RootElement.GetProperty("proxies")[0].GetProperty("udp").GetBoolean()
+            && !doc.RootElement.GetProperty("allow-lan").GetBoolean(), "Proton private adapter carries UDP");
+        Program.Check(adapter.Contains("MATCH,proton-aether") && !adapter.Contains("DIRECT"), "Proton adapter has no direct fallback");
+        var preview = TerminalProxy.Preview(1909);
+        Program.Check(preview.Contains("http://127.0.0.1:1909") && preview.Contains("https.proxyPort=1909") &&
+            preview.Split(Environment.NewLine).All(line => line.StartsWith("$env:")), "PowerShell preview is session scoped");
+        Program.Check(!preview.Contains("setx") && !preview.Contains("--global"), "no persistent proxy commands");
+        var options = ConnectionMethodExtensions.CreateOptions();
+        var gate = options.Single(x => x.Key == "vpngate_over_warp");
+        Program.Check(gate.GroupKey == "VPN GATE" && gate.IconKind == "Earth" &&
+            options[options.IndexOf(gate) - 1].Key == "v2ray", "VPN Gate has its own group after V2Ray");
+        Program.Check(ConnectionMethodExtensions.ParseConnectionMethod("pot") == ConnectionMethod.PsiphonOverTor,
+            "legacy Tor alias preserves both hops");
+        var account = new FirefoxAccountInfo { AccessToken = "access", RefreshToken = "refresh",
+            ProxyPassToken = "test", ProxyPassExpiryEpochSeconds = 200 };
+        Program.Check(account.HasFreshPass(139) && !account.HasFreshPass(140), "Foxy renews before expiry");
+        account.QuotaRemainingBytes = 0;
+        Program.Check(!account.HasFreshPass(100), "Foxy ignores exhausted cached pass");
+        account.InvalidatePass();
+        Program.Check(account.ProxyPassToken == "" && account.ProxyPassExpiryEpochSeconds == 0, "Foxy clears stale pass");
+
+        string Row(string ip, string proto, string remote)
+        {
+            string pem = "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----";
+            var profile = $"proto {proto}\nremote {remote} 443\nup dangerous-command\n" +
+                string.Concat(new[] { "ca", "cert", "key" }.Select(k => $"<{k}>\r\n{pem}\r\n\r\n</{k}>\r\n"));
+            return $"relay,{ip}," + new string(',', 12) + Convert.ToBase64String(Encoding.ASCII.GetBytes(profile));
+        }
+        var valid = Row("8.8.8.8", "tcp", "8.8.8.8");
+        var json = VpnGateConfig.Build(valid + "\n" + valid, 1900, 1901, 1902);
+        using var parsed = System.Text.Json.JsonDocument.Parse(json);
+        var root = parsed.RootElement;
+        var health = root.GetProperty("proxy-groups")[0];
+        Program.Check(!health.GetProperty("lazy").GetBoolean() && health.GetProperty("interval").GetInt32() == 30,
+            "active VPN Gate relay checks every 30 seconds");
+        var proxies = root.GetProperty("proxies");
+        Program.Check(proxies.GetArrayLength() == 2 && proxies[1].GetProperty("dialer-proxy").GetString() == "warp"
+            && proxies[1].GetProperty("remote-dns-resolve").GetBoolean(), "one TCP relay via WARP, remote DNS");
+        Program.Check(!json.Contains("dangerous-command") && !json.Contains("DIRECT") &&
+            root.GetProperty("rules")[0].GetString() == "MATCH,exit" &&
+            root.GetProperty("proxy-groups")[0].GetProperty("proxies")[0].GetString() == "relay-1",
+            "no imported commands or direct fallback");
+        var pool = Row("9.9.9.9", "tcp", "9.9.9.9").Replace("relay,", "public-vpn-test,") +
+            "\n" + valid + "\n" + Row("8.8.8.9", "tcp", "8.8.8.9");
+        using var ranked = System.Text.Json.JsonDocument.Parse(VpnGateConfig.Build(pool, 1900, 1901, 1902));
+        var group = ranked.RootElement.GetProperty("proxy-groups")[0];
+        Program.Check(group.GetProperty("type").GetString() == "url-test" &&
+            group.GetProperty("tolerance").GetInt32() == 250 &&
+            group.GetProperty("timeout").GetInt32() < 30000,
+            "VPN Gate measures relay latency with a switching tolerance");
+        var choices = ranked.RootElement.GetProperty("proxies");
+        Program.Check(choices.GetArrayLength() == 3 && choices[1].GetProperty("server").GetString() == "8.8.8.8",
+            "prefer volunteer entries and avoid four exits on the same subnet");
+        foreach (var row in new[] { "invalid", Row("127.0.0.1", "tcp", "127.0.0.1"),
+                     Row("8.8.8.8", "udp", "8.8.8.8"), Row("8.8.8.8", "tcp", "10.0.0.1") })
+        {
+            bool rejected = false;
+            try { VpnGateConfig.Build(row, 1900, 1901, 1902); }
+            catch (InvalidDataException) { rejected = true; }
+            Program.Check(rejected, "fail closed on unusable VPN Gate entry");
+        }
+
+        string pem443 = "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----";
+        string pemBlocks = string.Concat(new[] { "ca", "cert", "key" }.Select(k => $"<{k}>\r\n{pem443}\r\n\r\n</{k}>\r\n"));
+        var row1195 = $"relay,1.1.1.1," + new string(',', 12) +
+            Convert.ToBase64String(Encoding.ASCII.GetBytes($"proto tcp\nremote 1.1.1.1 1195\n{pemBlocks}"));
+        var row443 = Row("4.4.4.4", "tcp", "4.4.4.4");
+        using var portPref = System.Text.Json.JsonDocument.Parse(
+            VpnGateConfig.Build(row1195 + "\n" + row443, 1900, 1901, 1902, preferPort443: true));
+        Program.Check(portPref.RootElement.GetProperty("proxies")[1].GetProperty("server").GetString() == "4.4.4.4",
+            "preferPort443 places port 443 relays ahead of non-443 relays");
     }
 
     private static void TestMihomoStabilityConfig()
@@ -33,6 +200,7 @@ internal static class TunnelStabilityFixTests
             ConnectionMethod.Shard,
             ConnectionMethod.Lantern,
             ConnectionMethod.LanternOverWarp,
+            ConnectionMethod.UsqueProton,
         };
         foreach (var m in udpMethods)
         {
@@ -46,6 +214,8 @@ internal static class TunnelStabilityFixTests
             ConnectionMethod.TorOverV2Ray,
             ConnectionMethod.FoxyOverV2Ray,
             ConnectionMethod.PsiphonOverLantern,
+            ConnectionMethod.PsiphonOverTor,
+            ConnectionMethod.VpnGateOverWarp,
             ConnectionMethod.Veep,
             ConnectionMethod.VeepOverWarp,
         };
@@ -54,6 +224,20 @@ internal static class TunnelStabilityFixTests
             Program.Check(!MihomoConfigBuilder.SupportsSocksUdp(m), $"SupportsSocksUdp({m}) is false");
         }
 
+        var shared = new UserSettings { AllowLanConnections = true, LanAuthEnabled = true,
+            LanProxyUsername = "shared-user", LanProxyPassword = "shared-password" };
+        string ConfigFor(ConnectionMethod method) => MihomoConfigBuilder.BuildYaml(
+            10808, false, method, 1280, "probe", "198.18.0.1", 30, "fd00::1", 126,
+            shared, "Ethernet", EngineProcessNames.All);
+        var proton = ConfigFor(ConnectionMethod.UsqueProton);
+        Program.Check(proton.Contains("udp: true") && proton.Contains("auto-route: false")
+            && !proton.Contains("shared-user") && !proton.Contains("shared-password"),
+            "Proton TUN uses the private bridge even with authenticated LAN sharing");
+        Program.Check(proton.Contains("  dns-hijack: []") && proton.Contains("DST-PORT,53,Se7enProxy")
+            && !ConfigFor(ConnectionMethod.Masque).Contains("dns-hijack:"),
+            "Mihomo forwards Proton DNS to SOCKS without changing other methods");
+        Program.Check(ConfigFor(ConnectionMethod.Psiphon).Contains("shared-user"),
+            "Psiphon retains local SOCKS authentication");
         var yamlNoUdp = MihomoConfigBuilder.BuildYaml(
             socksPort: 10808,
             enableV6: false,
@@ -359,6 +543,10 @@ internal static class TunnelStabilityFixTests
                    && foxySession.Contains("CloseOldestStreams", StringComparison.Ordinal)
                    && foxySession.Contains("SocketOptionName.TcpKeepAliveTime", StringComparison.Ordinal),
             "Foxy H2 stream/session batches WINDOW_UPDATEs, broadcasts send-window updates without fabricating credits, enables TCP keepalive, and supports staggered drain");
+
+        Program.Check(foxyEngine.Contains("if (PreferDualSessionPool && !isFailure", StringComparison.Ordinal)
+                   && foxySession.Contains("Volatile.Read(ref _failedRaised) == 0", StringComparison.Ordinal),
+            "Direct Foxy preserves accepted streams on drain and stops assigning work to failed sessions");
 
         Program.Check(foxyEngine.Contains("PreferDualSessionPool", StringComparison.Ordinal)
                    && foxyEngine.Contains("SelectUsableSession", StringComparison.Ordinal)

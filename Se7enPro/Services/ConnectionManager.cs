@@ -30,9 +30,17 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
     private readonly FoxyEngine _foxy;
     private readonly LanternEngine _lantern;
     private readonly VeepEngine _veep;
+    private readonly VpnGateEngine _vpnGate;
+    private readonly ProtonAetherEngine _protonAether;
+    private ChainedEngine? _protonOverAether;
+    private ChainedEngine? _vpnGateOverWarp;
+    private ChainedEngine? _vpnGateOverLantern;
+    private ChainedEngine? _vpnGateOverFoxy;
+    private ChainedEngine? _psiphonOverTor;
     private readonly IdentityProvisioner _identity;
     private ChainedEngine? _psiphonOverWarp;
     private ChainedEngine? _torOverWarp;
+    private ChainedEngine? _torOverLantern;
     private ChainedEngine? _psiphonOverV2Ray;
     private ChainedEngine? _torOverV2Ray;
     private ChainedEngine? _warpOverV2Ray;
@@ -66,6 +74,8 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
         FoxyEngine foxy,
         LanternEngine lantern,
         VeepEngine veep,
+        VpnGateEngine vpnGate,
+        ProtonAetherEngine protonAether,
         IdentityProvisioner identityProvisioner)
     {
         _logger = logger;
@@ -80,6 +90,8 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
         _foxy = foxy;
         _lantern = lantern;
         _veep = veep;
+        _vpnGate = vpnGate;
+        _protonAether = protonAether;
         _identity = identityProvisioner;
 
         _active = SelectEngineForCurrentSettings();
@@ -122,7 +134,9 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
 
         var cts = Volatile.Read(ref _statsCts);
         if (cts is null) return;
-        var ct = cts.Token;
+        CancellationToken ct;
+        try { ct = cts.Token; }
+        catch (ObjectDisposedException) { return; }
 
         _ = Task.Run(async () =>
         {
@@ -138,7 +152,7 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
                     Interlocked.CompareExchange(ref _isHandlingDrop, 1, 0) == 0)
                 {
                     _logger.LogWarning("Tunnel unhealthy after system resume; triggering drop handler");
-                    _ = Task.Run(HandleConnectionDropAsync);
+                    QueueRecovery(ct);
                 }
             }
             catch { }
@@ -164,6 +178,21 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
     private CancellationTokenSource? _statsCts;
     private NetworkInterface? _cachedTunNic;
     private int _isHandlingDrop;
+    private CancellationTokenSource? _recovery;
+
+    private void QueueRecovery(CancellationToken monitor = default)
+    {
+        var recovery = new CancellationTokenSource();
+        lock (_sync) _recovery = recovery;
+        _ = Task.Run(() => HandleConnectionDropAsync(recovery, monitor));
+    }
+
+    private void CancelRecovery()
+    {
+        CancellationTokenSource? current;
+        lock (_sync) current = _recovery;
+        try { current?.Cancel(); } catch (ObjectDisposedException) { }
+    }
     private int _reconnectInProgress;
     private int _identityRecoveryStarted;
     private int _everConnected;
@@ -184,9 +213,10 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
 
         _ = Task.Run(async () =>
         {
-            var lastTrafficActivityUtc = DateTime.UtcNow;
-            var lastProbeUtc = DateTime.MinValue;
-            long lastKnownBytes = BytesSent + BytesReceived;
+            var lastActivity = Environment.TickCount64;
+            var lastSuccess = lastActivity;
+            var lastProbe = lastActivity;
+            long received = BytesReceived;
             int consecutiveProbeFailures = 0;
 
             while (!ct.IsCancellationRequested)
@@ -197,37 +227,32 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
                     {
                         UpdateInterfaceStats();
 
-                        var currentBytes = BytesSent + BytesReceived;
-                        if (currentBytes > lastKnownBytes)
+                        var now = Environment.TickCount64;
+                        if (BytesReceived > received) lastActivity = now;
+                        received = BytesReceived;
+                        if (SocksProbe.ProbeDue(now - lastActivity, now - lastSuccess,
+                            now - lastProbe, consecutiveProbeFailures))
                         {
-                            lastKnownBytes = currentBytes;
-                            lastTrafficActivityUtc = DateTime.UtcNow;
-                            consecutiveProbeFailures = 0;
-                        }
-                        else if (DateTime.UtcNow - lastTrafficActivityUtc >= TimeSpan.FromSeconds(45))
-                        {
-                            if (DateTime.UtcNow - lastProbeUtc >= TimeSpan.FromSeconds(4))
+                            lastProbe = now;
+                            var socksPort = _active.SocksProxyPort;
+                            if (socksPort > 0)
                             {
-                                lastProbeUtc = DateTime.UtcNow;
-                                var socksPort = _active.SocksProxyPort;
-                                if (socksPort > 0)
+                                bool healthy = await CheckTunnelHealthAsync(socksPort, ct);
+                                if (ct.IsCancellationRequested) return;
+                                if (healthy)
                                 {
-                                    bool healthy = await CheckTunnelHealthAsync(socksPort, ct);
-                                    if (healthy)
+                                    consecutiveProbeFailures = 0;
+                                    lastActivity = lastSuccess = Environment.TickCount64;
+                                }
+                                else
+                                {
+                                    consecutiveProbeFailures++;
+                                    _logger.LogWarning("Tunnel health probe failed ({Count}/3)", consecutiveProbeFailures);
+                                    if (consecutiveProbeFailures >= 3 &&
+                                        Interlocked.CompareExchange(ref _isHandlingDrop, 1, 0) == 0)
                                     {
-                                        consecutiveProbeFailures = 0;
-                                        lastTrafficActivityUtc = DateTime.UtcNow;
-                                    }
-                                    else
-                                    {
-                                        consecutiveProbeFailures++;
-                                        _logger.LogWarning("Tunnel health probe failed ({Count}/3)", consecutiveProbeFailures);
-                                        if (consecutiveProbeFailures >= 3 &&
-                                            Interlocked.CompareExchange(ref _isHandlingDrop, 1, 0) == 0)
-                                        {
-                                            _ = Task.Run(HandleConnectionDropAsync);
-                                            break;
-                                        }
+                                        QueueRecovery(ct);
+                                        break;
                                     }
                                 }
                             }
@@ -253,7 +278,6 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
         _cachedBytesReceived = 0;
         _statsSource = "";
         _statsFailureLogged = false;
-        Interlocked.Exchange(ref _isHandlingDrop, 0);
     }
 
     private void UpdateInterfaceStats()
@@ -327,46 +351,33 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
         var user = needAuth ? s.LanProxyUsername : null;
         var pass = needAuth ? s.LanProxyPassword : null;
 
-        try
+        foreach (var url in SocksProbe.HttpsTargets)
         {
-            if (await SocksProbe.ProbeConnectAsync(socksPort, "cp.cloudflare.com", 80, ct, TimeSpan.FromSeconds(3), user, pass))
+            ct.ThrowIfCancellationRequested();
+            try
             {
-                return true;
+                if (await SocksProbe.ProbeHttpsAsync(socksPort, url, ct, user, pass))
+                    return true;
             }
+            catch (Exception) when (!ct.IsCancellationRequested) { }
         }
-        catch { }
-
-        if (ct.IsCancellationRequested) return false;
-
-        try
-        {
-            if (await SocksProbe.ProbeConnectAsync(socksPort, "www.google.com", 80, ct, TimeSpan.FromSeconds(3), user, pass))
-            {
-                return true;
-            }
-        }
-        catch { }
-
-        if (ct.IsCancellationRequested) return false;
-
-        try
-        {
-            if (await SocksProbe.ProbeHttpsAsync(
-                    socksPort, "https://cp.cloudflare.com/generate_204", ct, user, pass))
-            {
-                return true;
-            }
-        }
-        catch { }
-
+        ct.ThrowIfCancellationRequested();
         return false;
     }
 
-    private async Task HandleConnectionDropAsync()
+    private async Task HandleConnectionDropAsync(CancellationTokenSource recovery, CancellationToken monitor)
     {
+        var session = recovery.Token;
         await _lifecycleGate.WaitAsync();
         try
         {
+            if (session.IsCancellationRequested || !IsUserStillWantsConnection()) return;
+
+            if (State != ConnectionState.Error &&
+                (!monitor.CanBeCanceled || monitor.IsCancellationRequested || State != ConnectionState.Connected))
+                return;
+
+            StopStatsMonitor();
             if (!_settings.Settings.AutoReconnect)
             {
                 _logger.LogInformation("Connection drop detected; auto reconnect is off");
@@ -404,7 +415,6 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
                 {
                     lock (_sync) _stateOverride = null;
                     Interlocked.Exchange(ref _reconnectInProgress, 0);
-                    Interlocked.Exchange(ref _isHandlingDrop, 0);
                     StateChanged?.Invoke(this, ConnectionState.Disconnected);
                     return;
                 }
@@ -426,16 +436,31 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
                     _active.StateChanged += handler;
                     try
                     {
-                        await _active.StartAsync();
-                        if (_active.State == ConnectionState.Connected) outcome.TrySetResult(true);
+                        using var budget = CancellationTokenSource.CreateLinkedTokenSource(session);
+                        budget.CancelAfter(attemptBudget);
+                        var engine = _active;
+                        using var cancel = budget.Token.Register(() =>
+                        {
+                            try { engine.CancelConnecting(); } catch { }
+                        });
+                        budget.Token.ThrowIfCancellationRequested();
+                        var starting = engine.StartAsync();
+                        try { await starting.WaitAsync(budget.Token); }
+                        catch (OperationCanceledException) when (!starting.IsCompleted)
+                        {
+                            await SafeStopAsync(engine);
 
-                        var settled = await Task.WhenAny(outcome.Task, Task.Delay(attemptBudget));
-                        if (settled == outcome.Task && outcome.Task.Result)
+                            try { await starting.WaitAsync(TimeSpan.FromSeconds(5)); }
+                            catch (TimeoutException) { attempt = 2; }
+                            throw;
+                        }
+                        if (engine.State == ConnectionState.Connected) outcome.TrySetResult(true);
+                        if (await outcome.Task.WaitAsync(budget.Token) &&
+                            engine.State == ConnectionState.Connected && !session.IsCancellationRequested)
                         {
                             reconnected = true;
                             lock (_sync) _stateOverride = null;
                             Interlocked.Exchange(ref _reconnectInProgress, 0);
-                            Interlocked.Exchange(ref _isHandlingDrop, 0);
                             OnEngineLogLineAppended(_active, "[Health] Successfully reconnected.");
                             break;
                         }
@@ -456,13 +481,13 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
                 {
                     lock (_sync) _stateOverride = null;
                     Interlocked.Exchange(ref _reconnectInProgress, 0);
-                    Interlocked.Exchange(ref _isHandlingDrop, 0);
                     StateChanged?.Invoke(this, ConnectionState.Disconnected);
                     return;
                 }
-                await Task.Delay(2000);
+                if (attempt < 2) await Task.Delay(2000, session);
             }
 
+            session.ThrowIfCancellationRequested();
             if (!reconnected)
             {
                 await StopAllEnginesAsync();
@@ -470,9 +495,12 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
                 ClearSystemProxyIfApplied();
                 OnEngineLogLineAppended(_active, "[Health] Reconnection failed. Tunnel disconnected with error.");
                 Interlocked.Exchange(ref _reconnectInProgress, 0);
-                Interlocked.Exchange(ref _isHandlingDrop, 0);
                 StateChanged?.Invoke(this, ConnectionState.Error);
             }
+        }
+        catch (OperationCanceledException) when (session.IsCancellationRequested)
+        {
+            lock (_sync) _stateOverride = null;
         }
         catch (Exception ex)
         {
@@ -480,12 +508,13 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
             lock (_sync) _stateOverride = ConnectionState.Error;
             ClearSystemProxyIfApplied();
             Interlocked.Exchange(ref _reconnectInProgress, 0);
-            Interlocked.Exchange(ref _isHandlingDrop, 0);
             StateChanged?.Invoke(this, ConnectionState.Error);
         }
         finally
         {
             Interlocked.Exchange(ref _reconnectInProgress, 0);
+            lock (_sync) _recovery = null;
+            recovery.Dispose();
             Interlocked.Exchange(ref _isHandlingDrop, 0);
             _lifecycleGate.Release();
         }
@@ -500,7 +529,8 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
     }
 
     private static TimeSpan ReconnectAttemptBudget(ConnectionMethod method) =>
-        method.IsChained() ? TimeSpan.FromSeconds(300)
+        method == ConnectionMethod.PsiphonOverTor ? TimeSpan.FromSeconds(550)
+        : method.IsChained() ? TimeSpan.FromSeconds(300)
         : method.IsAether() ? TimeSpan.FromSeconds(180)
         : TimeSpan.FromSeconds(90);
 
@@ -531,6 +561,7 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
 
     public void CancelInFlightConnection()
     {
+        CancelRecovery();
         lock (_sync)
         {
             _inFlightStartCts?.Cancel();
@@ -540,6 +571,7 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
 
     public async Task StartAsync()
     {
+        CancelRecovery();
         _stateOverride = null;
         Volatile.Write(ref _identityRecoveryStarted, 0);
         RaiseConnectionIntent(wantsConnection: true);
@@ -662,12 +694,15 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
 
     public async Task RestartAsync()
     {
+        var wasRecovering = Volatile.Read(ref _reconnectInProgress) != 0;
+        CancelRecovery();
         await _lifecycleGate.WaitAsync();
         try
         {
             var desired = SelectEngineForCurrentSettings();
             var currentState = State;
-            var running = currentState is ConnectionState.Connecting or ConnectionState.Connected;
+            var running = IsUserStillWantsConnection() &&
+                (wasRecovering || currentState is ConnectionState.Connecting or ConnectionState.Connected);
 
             if (!running)
             {
@@ -723,12 +758,18 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
         };
         if (_psiphonOverWarp is not null) tasks.Add(SafeStopAsync(_psiphonOverWarp));
         if (_torOverWarp is not null) tasks.Add(SafeStopAsync(_torOverWarp));
+        if (_torOverLantern is not null) tasks.Add(SafeStopAsync(_torOverLantern));
         if (_psiphonOverV2Ray is not null) tasks.Add(SafeStopAsync(_psiphonOverV2Ray));
         if (_torOverV2Ray is not null) tasks.Add(SafeStopAsync(_torOverV2Ray));
         if (_warpOverV2Ray is not null) tasks.Add(SafeStopAsync(_warpOverV2Ray));
         if (_foxyOverWarp is not null) tasks.Add(SafeStopAsync(_foxyOverWarp));
         if (_foxyOverV2Ray is not null) tasks.Add(SafeStopAsync(_foxyOverV2Ray));
         if (_psiphonOverFoxy is not null) tasks.Add(SafeStopAsync(_psiphonOverFoxy));
+        if (_psiphonOverTor is not null) tasks.Add(SafeStopAsync(_psiphonOverTor));
+        if (_protonOverAether is not null) tasks.Add(SafeStopAsync(_protonOverAether));
+        if (_vpnGateOverWarp is not null) tasks.Add(SafeStopAsync(_vpnGateOverWarp));
+        if (_vpnGateOverLantern is not null) tasks.Add(SafeStopAsync(_vpnGateOverLantern));
+        if (_vpnGateOverFoxy is not null) tasks.Add(SafeStopAsync(_vpnGateOverFoxy));
         if (_psiphonOverLantern is not null) tasks.Add(SafeStopAsync(_psiphonOverLantern));
         if (_lanternOverWarp is not null) tasks.Add(SafeStopAsync(_lanternOverWarp));
         if (_veepOverWarp is not null) tasks.Add(SafeStopAsync(_veepOverWarp));
@@ -958,11 +999,15 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
         {
             ConnectionMethod.Tor => _tor,
             ConnectionMethod.V2Ray => _v2ray,
+            ConnectionMethod.UsqueProton => _protonOverAether ??= new ChainedEngine(
+                _loggerFactory.CreateLogger<ChainedEngine>(), _settings, _aether, _psiphon, _tor, _v2ray, _foxy, _shard, _lantern, _veep, ConnectionMethod.UsqueProton, proton: _protonAether),
             var m when m.IsAether() => _aether,
             ConnectionMethod.PsiphonOverWarp => _psiphonOverWarp ??= new ChainedEngine(
                 _loggerFactory.CreateLogger<ChainedEngine>(), _settings, _aether, _psiphon, _tor, _v2ray, _foxy, _shard, _lantern, _veep, ConnectionMethod.PsiphonOverWarp),
             ConnectionMethod.TorOverWarp => _torOverWarp ??= new ChainedEngine(
                 _loggerFactory.CreateLogger<ChainedEngine>(), _settings, _aether, _psiphon, _tor, _v2ray, _foxy, _shard, _lantern, _veep, ConnectionMethod.TorOverWarp),
+            ConnectionMethod.TorOverLantern => _torOverLantern ??= new ChainedEngine(
+                _loggerFactory.CreateLogger<ChainedEngine>(), _settings, _aether, _psiphon, _tor, _v2ray, _foxy, _shard, _lantern, _veep, ConnectionMethod.TorOverLantern),
             ConnectionMethod.PsiphonOverV2Ray => _psiphonOverV2Ray ??= new ChainedEngine(
                 _loggerFactory.CreateLogger<ChainedEngine>(), _settings, _aether, _psiphon, _tor, _v2ray, _foxy, _shard, _lantern, _veep, ConnectionMethod.PsiphonOverV2Ray),
             ConnectionMethod.TorOverV2Ray => _torOverV2Ray ??= new ChainedEngine(
@@ -983,6 +1028,14 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
             ConnectionMethod.Shard => _shard,
             ConnectionMethod.PsiphonOverFoxy => _psiphonOverFoxy ??= new ChainedEngine(
                 _loggerFactory.CreateLogger<ChainedEngine>(), _settings, _aether, _psiphon, _tor, _v2ray, _foxy, _shard, _lantern, _veep, ConnectionMethod.PsiphonOverFoxy),
+            ConnectionMethod.PsiphonOverTor => _psiphonOverTor ??= new ChainedEngine(
+                _loggerFactory.CreateLogger<ChainedEngine>(), _settings, _aether, _psiphon, _tor, _v2ray, _foxy, _shard, _lantern, _veep, ConnectionMethod.PsiphonOverTor),
+            ConnectionMethod.VpnGateOverWarp => _vpnGateOverWarp ??= new ChainedEngine(
+                _loggerFactory.CreateLogger<ChainedEngine>(), _settings, _aether, _psiphon, _tor, _v2ray, _foxy, _shard, _lantern, _veep, ConnectionMethod.VpnGateOverWarp, _vpnGate),
+            ConnectionMethod.VpnGateOverLantern => _vpnGateOverLantern ??= new ChainedEngine(
+                _loggerFactory.CreateLogger<ChainedEngine>(), _settings, _aether, _psiphon, _tor, _v2ray, _foxy, _shard, _lantern, _veep, ConnectionMethod.VpnGateOverLantern, _vpnGate),
+            ConnectionMethod.VpnGateOverFoxy => _vpnGateOverFoxy ??= new ChainedEngine(
+                _loggerFactory.CreateLogger<ChainedEngine>(), _settings, _aether, _psiphon, _tor, _v2ray, _foxy, _shard, _lantern, _veep, ConnectionMethod.VpnGateOverFoxy, _vpnGate),
             ConnectionMethod.PsiphonOverLantern => _psiphonOverLantern ??= new ChainedEngine(
                 _loggerFactory.CreateLogger<ChainedEngine>(), _settings, _aether, _psiphon, _tor, _v2ray, _foxy, _shard, _lantern, _veep, ConnectionMethod.PsiphonOverLantern),
             _ => _psiphon,
@@ -1080,7 +1133,7 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
                     && IsUserStillWantsConnection()
                     && Interlocked.CompareExchange(ref _isHandlingDrop, 1, 0) == 0)
                 {
-                    _ = Task.Run(HandleConnectionDropAsync);
+                    QueueRecovery();
                 }
             }
             else
@@ -1178,6 +1231,13 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
     private void OnEngineLogLineAppended(object? sender, string line)
     {
         if (!ReferenceEquals(sender, _active)) return;
+
+        var source = line.StartsWith("[Health]", StringComparison.OrdinalIgnoreCase)
+                     || line.StartsWith("[Core]", StringComparison.OrdinalIgnoreCase)
+                     || line.StartsWith("System proxy ", StringComparison.Ordinal) ? LogTags.App
+            : line.StartsWith("Split Tunnel ", StringComparison.Ordinal) ? LogTags.Tun
+            : LogTags.ForMethod(_active.Method);
+        line = LogTags.Tag(source, line);
         lock (_sync)
         {
             _recentLog.Add($"{DateTime.Now:HH:mm:ss} {line}");
@@ -1203,6 +1263,7 @@ public sealed class ConnectionManager : ITunnelCoreManager, IDisposable
 
     public void Dispose()
     {
+        CancelRecovery();
         try
         {
             Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;

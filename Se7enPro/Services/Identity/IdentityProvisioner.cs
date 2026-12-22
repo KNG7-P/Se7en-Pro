@@ -165,108 +165,85 @@ public sealed class IdentityProvisioner
         await _gate.WaitAsync(ct);
         try
         {
-            if (HasValidIdentity(workDir, method))
-            {
-                return;
-            }
-
-            if (TryCheckoutFromPool(workDir, method, progressCallback))
-            {
-                return;
-            }
-
-            var relays = IdentityRelay.ParseRelays(_settings.Settings.IdentityRelayUrls);
-            if (relays.Count > 0)
-            {
-                progressCallback?.Invoke((12, "Trying a bootstrap relay..."));
-                try
-                {
-                    using var relayCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    relayCts.CancelAfter(TimeSpan.FromSeconds(10 * relays.Count + 5));
-
-                    await ProvisionInternalAsync(
-                        workDir, method, proxy: null, relayCts.Token,
-                        IdentityRelay.BuildRoutes(
-                            directProxy: null, relayList: _settings.Settings.IdentityRelayUrls,
-                            tunnelProxy: null, tunnelLabel: "tunnel"));
-
-                    if (HasValidIdentity(workDir, method))
-                    {
-                        _logger.LogInformation(
-                            "[Identity] Provisioned through a bootstrap relay ({Count} configured).", relays.Count);
-                        progressCallback?.Invoke((55, "Cloudflare identity provisioned successfully."));
-                        return;
-                    }
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogInformation(
-                        "[Identity] Bootstrap relay(s) did not work ({Msg}). Falling back.", ex.Message);
-                }
-            }
-
-            progressCallback?.Invoke((15, "Checking Cloudflare WARP identity..."));
-            try
-            {
-                using var directCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                directCts.CancelAfter(TimeSpan.FromSeconds(3));
-                await ProvisionInternalAsync(workDir, method, socksPort: null, directCts.Token);
-                if (HasValidIdentity(workDir, method))
-                {
-                    _logger.LogInformation("[Identity] Direct identity registration succeeded.");
-                    return;
-                }
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogInformation("[Identity] Direct registration probe failed or blocked ({Msg}). Acquiring proxy...", ex.Message);
-            }
-
-            _logger.LogWarning("[Identity] Cloudflare account API is blocked by carrier. Acquiring proxy to provision identity...");
-            progressCallback?.Invoke((20, "Connecting to SHARD to provision WARP identity..."));
-
-            var (socksPort, startedOurselves) = await AcquireProxyAsync(progressCallback, ct);
-            if (socksPort <= 0)
-            {
-                _logger.LogError("[Identity] Failed to acquire a working SOCKS5 proxy to provision WARP identity.");
-                return;
-            }
-
-            try
-            {
-                progressCallback?.Invoke((45, "Registering Cloudflare WARP identity via SHARD..."));
-                await ProvisionInternalAsync(workDir, method, socksPort, ct);
-                progressCallback?.Invoke((55, "Cloudflare identity provisioned successfully."));
-                _logger.LogInformation("[Identity] WARP identity successfully provisioned for {Method} into {WorkDir}.", method, workDir);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "[Identity] Registration via SHARD failed: {Message}", ex.Message);
-                throw;
-            }
-            finally
-            {
-                if (startedOurselves)
-                {
-                    _logger.LogInformation("[Identity] Stopping temporary proxy session used for provisioning...");
-                    try { await _shardEngine.StopAsync(); } catch { }
-                    try { await _v2rayEngine.StopAsync(); } catch { }
-                    await Task.Delay(300, CancellationToken.None);
-                }
-            }
+            await EnsureAutomaticLockedAsync(workDir, method, progressCallback, ct);
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    private async Task EnsureAutomaticLockedAsync(string workDir, ConnectionMethod method,
+        Action<(int Percent, string Text)>? progress, CancellationToken ct, bool refresh = false)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (HasValidIdentity(workDir, method)) return;
+        if (!refresh && TryCheckoutFromPool(workDir, method, progress)) return;
+
+        async Task<bool> Attempt(string label, Func<CancellationToken, Task> provision, int seconds)
+        {
+            ct.ThrowIfCancellationRequested();
+            progress?.Invoke((20, $"WARP identity via {label}..."));
+            ct.ThrowIfCancellationRequested();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(seconds));
+            try
+            {
+                await provision(timeout.Token);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                _logger.LogInformation("[Identity] {Route} failed ({Reason})", label, ex.GetType().Name);
+            }
+            ct.ThrowIfCancellationRequested();
+            if (!HasValidIdentity(workDir, method)) return false;
+            progress?.Invoke((55, $"WARP identity verified via {label}."));
+            return true;
+        }
+
+        var (live, name) = TryGetActiveTunnelProxy();
+        if (live != null && await Attempt(name, token =>
+            ProvisionInternalAsync(workDir, method, live, token), 35)) return;
+
+        var relays = IdentityRelay.BuildRoutes(null, _settings.Settings.IdentityRelayUrls, null, "tunnel");
+        relays.RemoveAll(r => r.IsDirect);
+        if (relays.Count != 0 && await Attempt("bootstrap relay", token =>
+            ProvisionInternalAsync(workDir, method, null, token, relays), 35)) return;
+
+        if (await Attempt("Direct", token =>
+            ProvisionInternalAsync(workDir, method, socksPort: null, token), 36)) return;
+
+        foreach (var (engine, label) in new (IConnectionEngine? Engine, string Label)[]
+        {
+            (_shardEngine, "SHARD"), (_v2rayEngine, "V2Ray"),
+            (_lanternEngine, "Lantern"), (_veepEngine, "Veep")
+        })
+        {
+            if (engine == null || engine.State is not (ConnectionState.Disconnected or ConnectionState.Error)) continue;
+            if (await Attempt(label, async token =>
+            {
+                var (port, owned, clear) = engine == _v2rayEngine
+                    ? await AcquireV2RayProxyAsync(progress, token)
+                    : await AcquireTemporaryAsync(engine, label, progress, token);
+                try
+                {
+                    if (port > 0) await ProvisionInternalAsync(workDir, method, port, token);
+                }
+                finally
+                {
+                    if (engine == _v2rayEngine) await ReleaseV2RayProxyAsync(owned, clear);
+                    else if (owned) await engine.StopAsync();
+                }
+            }, 75)) return;
+        }
+        throw new InvalidOperationException("No available route could complete WARP identity registration.");
+    }
+
+    private async Task<(int Port, bool Owned, bool Clear)> AcquireTemporaryAsync(
+        IConnectionEngine engine, string label, Action<(int Percent, string Text)>? progress, CancellationToken ct)
+    {
+        var (port, owned) = await AcquireEngineProxyAsync(engine, label, 35000, progress, ct);
+        return (port, owned, false);
     }
 
     private bool TryCheckoutFromPool(
@@ -286,6 +263,10 @@ public sealed class IdentityProvisioner
             _ => (IdentityKind?)null,
         };
         if (kind is null) return false;
+
+        if (method is ConnectionMethod.WarpOnWarp or ConnectionMethod.MasqueInMasque &&
+            HasValidIdentity(workDir, kind == IdentityKind.Masque ? ConnectionMethod.Masque : ConnectionMethod.WireGuard))
+            return false;
         var identityKind = kind.Value;
 
         try
@@ -308,8 +289,8 @@ public sealed class IdentityProvisioner
                         if (!_pool.TryCheckout(IdentityKind.Masque, workDir, out var slot) || slot is null) return false;
                         WriteWorkFile(Path.Combine(workDir, "aether-masque.toml"), slot.Toml);
                         _logger.LogInformation(
-                            "[IdentityPool] Checked out outer MASQUE identity from pool for gool; aether will register inner identity through the tunnel.");
-                        break;
+                            "[IdentityPool] Checked out outer MASQUE identity from pool for gool; still need the inner WireGuard identity.");
+                        return false;
                     }
 
                     if (!_pool.TryCheckout(identityKind, workDir, out var primary) || primary is null) return false;
@@ -493,78 +474,6 @@ public sealed class IdentityProvisioner
             DateTimeOffset.UtcNow.ToUnixTimeSeconds());
     }
 
-    private async Task<(int SocksPort, bool StartedOurselves)> AcquireProxyAsync(
-        Action<(int Percent, string Text)>? progressCallback,
-        CancellationToken ct)
-    {
-        
-        if (_shardEngine.State == ConnectionState.Connected && _shardEngine.SocksProxyPort > 0)
-        {
-            _logger.LogInformation("[Identity] Reusing live SHARD SOCKS listener on port {Port}", _shardEngine.SocksProxyPort);
-            return (_shardEngine.SocksProxyPort, false);
-        }
-
-        _logger.LogInformation("[Identity] Starting SHARD engine in background for identity registration...");
-        progressCallback?.Invoke((20, "Starting SHARD core..."));
-
-        try
-        {
-            await _shardEngine.StartAsync();
-
-            var deadline = Stopwatch.StartNew();
-            while (deadline.ElapsedMilliseconds < 35000 && !ct.IsCancellationRequested)
-            {
-                if (_shardEngine.State == ConnectionState.Connected && _shardEngine.SocksProxyPort > 0)
-                {
-                    _logger.LogInformation("[Identity] SHARD listener ready on 127.0.0.1:{Port}", _shardEngine.SocksProxyPort);
-                    return (_shardEngine.SocksProxyPort, true);
-                }
-
-                if (_shardEngine.State == ConnectionState.Error)
-                {
-                    _logger.LogWarning("[Identity] SHARD encountered error during startup");
-                    break;
-                }
-
-                await Task.Delay(250, ct);
-            }
-            try { await _shardEngine.StopAsync(); } catch { }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "[Identity] Failed starting SHARD for provisioning");
-            try { await _shardEngine.StopAsync(); } catch { }
-        }
-
-        var v2Config = _v2rayEngine.ResolveActiveConfig();
-        if (v2Config != null)
-        {
-            _logger.LogInformation("[Identity] Falling back to V2Ray node for identity provisioning...");
-            progressCallback?.Invoke((25, "Starting V2Ray proxy to provision WARP identity..."));
-            try
-            {
-                await _v2rayEngine.StartAsync();
-                var deadline = Stopwatch.StartNew();
-                while (deadline.ElapsedMilliseconds < 25000 && !ct.IsCancellationRequested)
-                {
-                    if (_v2rayEngine.State == ConnectionState.Connected && _v2rayEngine.SocksProxyPort > 0)
-                    {
-                        return (_v2rayEngine.SocksProxyPort, true);
-                    }
-                    await Task.Delay(250, ct);
-                }
-                try { await _v2rayEngine.StopAsync(); } catch { }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "[Identity] Failed starting V2Ray fallback");
-                try { await _v2rayEngine.StopAsync(); } catch { }
-            }
-        }
-
-        return (-1, false);
-    }
-
     private Task ProvisionInternalAsync(
         string workDir,
         ConnectionMethod method,
@@ -660,11 +569,14 @@ public sealed class IdentityProvisioner
                     break;
                 }
 
-                var primary = await RegisterDeviceAsync(routes, ct);
-                var tomlPrimary = BuildWarpToml(primary);
                 var targetPrimary = Path.Combine(workDir, layout.DeviceFile);
-                await WriteSecretFileAsync(targetPrimary, tomlPrimary, ct);
-                SeedPool(IdentityKind.WireGuard, primary.Id, tomlPrimary, certIssuedAt: 0);
+                if (!IsValidWarpToml(targetPrimary))
+                {
+                    var primary = await RegisterDeviceAsync(routes, ct);
+                    var tomlPrimary = BuildWarpToml(primary);
+                    await WriteSecretFileAsync(targetPrimary, tomlPrimary, ct);
+                    SeedPool(IdentityKind.WireGuard, primary.Id, tomlPrimary, certIssuedAt: 0);
+                }
 
                 var secondary = await RegisterDeviceAsync(routes, ct);
                 var tomlSecondary = BuildWarpToml(secondary);
@@ -817,6 +729,7 @@ public sealed class IdentityProvisioner
             {
                 using var handler = new SocketsHttpHandler
                 {
+                    UseProxy = route.Proxy is not null,
                     ConnectTimeout = TimeSpan.FromSeconds(8)
                 };
                 if (route.Proxy is not null) handler.Proxy = route.Proxy;
@@ -989,12 +902,14 @@ assigned_endpoint = {TomlString(r.AssignedEndpoint)}
         Action<(int Percent, string Text)>? progressCallback,
         CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         if (engine != null && engine.State == ConnectionState.Connected && engine.SocksProxyPort > 0)
         {
             _logger.LogInformation("[Identity] Reusing live {Engine} SOCKS listener on port {Port}", engineLabel, engine.SocksProxyPort);
             return (engine.SocksProxyPort, false);
         }
 
+        if (engine is not null && engine.State is not (ConnectionState.Disconnected or ConnectionState.Error)) return (-1, false);
         if (engine == null)
         {
             _logger.LogWarning("[Identity] {Engine}Engine not available.", engineLabel);
@@ -1033,6 +948,7 @@ assigned_endpoint = {TomlString(r.AssignedEndpoint)}
             try { await engine.StopAsync(); } catch { }
         }
 
+        ct.ThrowIfCancellationRequested();
         return (-1, false);
     }
 
@@ -1139,6 +1055,7 @@ assigned_endpoint = {TomlString(r.AssignedEndpoint)}
             await ReleaseV2RayProxyAsync(startedOurselves: true, clearPortOverride: true);
         }
 
+        ct.ThrowIfCancellationRequested();
         return (-1, false, false);
     }
 
@@ -1238,12 +1155,10 @@ assigned_endpoint = {TomlString(r.AssignedEndpoint)}
         try
         {
             using var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-            var output = new StringBuilder();
             proc.OutputDataReceived += (_, e) =>
             {
                 if (e.Data != null)
                 {
-                    output.AppendLine(e.Data);
                     _logger.LogInformation("[aether register] {Line}", e.Data);
                     if (e.Data.Contains("identity ready", StringComparison.OrdinalIgnoreCase)
                         || e.Data.Contains("identities ready", StringComparison.OrdinalIgnoreCase)
@@ -1258,7 +1173,6 @@ assigned_endpoint = {TomlString(r.AssignedEndpoint)}
             {
                 if (e.Data != null)
                 {
-                    output.AppendLine(e.Data);
                     _logger.LogWarning("[aether register err] {Line}", e.Data);
                 }
             };
@@ -1267,12 +1181,18 @@ assigned_endpoint = {TomlString(r.AssignedEndpoint)}
             proc.BeginOutputReadLine();
             proc.BeginErrorReadLine();
 
-            using var cancelReg = ct.Register(() =>
+            using var registration = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            registration.CancelAfter(TimeSpan.FromSeconds(registerTarget == "all" ? 150 : 65));
+            using var cancelReg = registration.Token.Register(() =>
             {
                 try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
             });
 
-            await proc.WaitForExitAsync(ct);
+            try { await proc.WaitForExitAsync(registration.Token); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return false; }
+            ct.ThrowIfCancellationRequested();
+            if (registration.IsCancellationRequested) return false;
+            IdentityFileGuard.RepairAetherKeys(workDir);
             return proc.ExitCode == 0;
         }
         catch (OperationCanceledException)
@@ -1349,6 +1269,20 @@ assigned_endpoint = {TomlString(r.AssignedEndpoint)}
         string method,
         Action<(int Percent, string Text)>? progressCallback = null,
         CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            return await FetchAllLockedAsync(method, progressCallback, ct);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<(bool Success, string Message)> FetchAllLockedAsync(string method,
+        Action<(int Percent, string Text)>? progressCallback, CancellationToken ct)
     {
         var workDir = GetAetherWorkDirectory();
         Directory.CreateDirectory(workDir);
@@ -1450,7 +1384,7 @@ assigned_endpoint = {TomlString(r.AssignedEndpoint)}
             else if (method == "shard")
             {
                 progressCallback?.Invoke((20, "Starting SHARD proxy..."));
-                var (socksPort, startedOurselves) = await AcquireProxyAsync(progressCallback, ct);
+                var (socksPort, startedOurselves) = await AcquireEngineProxyAsync(_shardEngine, "SHARD", 35000, progressCallback, ct);
                 if (socksPort <= 0)
                 {
                     return (false, "Failed to connect to SHARD proxy.");
@@ -1464,7 +1398,6 @@ assigned_endpoint = {TomlString(r.AssignedEndpoint)}
                     if (startedOurselves)
                     {
                         try { await _shardEngine.StopAsync(); } catch { }
-                        try { await _v2rayEngine.StopAsync(); } catch { }
                     }
                 }
             }
@@ -1501,16 +1434,16 @@ assigned_endpoint = {TomlString(r.AssignedEndpoint)}
                     ct.ThrowIfCancellationRequested();
                     step++;
                     progressCallback?.Invoke((20 + (step * 18), $"Provisioning {m.ToDisplayName()} identity ({step}/4)..."));
-                    await EnsureIdentityAsync(workDir, m, progressCallback, ct);
+                    await EnsureSelectedLockedAsync(workDir, m, method == "direct" ? "direct" : "default", progressCallback, ct);
                     progressCallback?.Invoke((25 + (step * 18), $"{m.ToDisplayName()} identity check complete ({step}/4)."));
                 }
                 var status = CheckAetherIdentitiesStatus(workDir);
                 if (status.WireGuard && status.WarpOnWarp && status.Masque && status.MasqueInMasque)
                 {
                     progressCallback?.Invoke((100, "All identities received successfully."));
-                    return (true, "All Aether identities received successfully via default method.");
+                    return (true, "All Aether identities verified.");
                 }
-                return (false, "Default method completed with partial or missing identities.");
+                return (false, "Some WARP identities are still missing.");
             }
         }
         catch (OperationCanceledException)
@@ -1544,40 +1477,36 @@ assigned_endpoint = {TomlString(r.AssignedEndpoint)}
             _ => ConnectionMethod.WireGuard
         };
 
+        if (identityType is not ("wireguard" or "warp" or "masque" or "mim"))
+            return (false, "Unknown identity type.");
+
+        var staging = Path.Combine(workDir, ".refresh-" + Guid.NewGuid().ToString("N"));
+        await _gate.WaitAsync(ct);
         try
         {
-            switch (targetMethod)
+            Directory.CreateDirectory(staging);
+            if (!IdentityFileGuard.RestrictToCurrentUser(staging, out var error))
+                throw new IOException($"Cannot protect temporary identity files: {error}");
+
+            var layout = AetherExtras.GoolLayoutFor(_settings.Settings);
+            (string? primary, string target) = targetMethod switch
             {
-                case ConnectionMethod.WireGuard:
-                    File.Delete(Path.Combine(workDir, "aether.toml"));
-                    break;
-                case ConnectionMethod.WarpOnWarp:
-                    File.Delete(Path.Combine(workDir, "aether-dual.toml"));
-                    File.Delete(Path.Combine(workDir, "aether-gool.toml"));
-                    File.Delete(Path.Combine(workDir, "aether-secondary.toml"));
-                    File.Delete(Path.Combine(workDir, "aether-masque-gool.toml"));
-                    if (!HasValidIdentity(workDir, ConnectionMethod.WireGuard))
-                        File.Delete(Path.Combine(workDir, "aether.toml"));
-                    if (!HasValidIdentity(workDir, ConnectionMethod.Masque))
-                        File.Delete(Path.Combine(workDir, "aether-masque.toml"));
-                    break;
-                case ConnectionMethod.Masque:
-                    File.Delete(Path.Combine(workDir, "aether-masque.toml"));
-                    break;
-                case ConnectionMethod.MasqueInMasque:
-                    File.Delete(Path.Combine(workDir, "aether-masque-secondary.toml"));
-                    if (!HasValidIdentity(workDir, ConnectionMethod.Masque))
-                        File.Delete(Path.Combine(workDir, "aether-masque.toml"));
-                    break;
-            }
-        }
-        catch { }
-
-        progressCallback?.Invoke((15, $"Provisioning {identityType} identity via {acqMethod}..."));
-
-        try
-        {
-            await EnsureIdentityWithMethodAsync(workDir, targetMethod, acqMethod, progressCallback, ct);
+                ConnectionMethod.WarpOnWarp => (layout.DeviceFile, layout.WireGuardFile),
+                ConnectionMethod.MasqueInMasque => ("aether-masque.toml", "aether-masque-secondary.toml"),
+                ConnectionMethod.Masque => (null, "aether-masque.toml"),
+                _ => (null, "aether.toml")
+            };
+            bool keepPrimary = primary != null && HasValidIdentity(workDir,
+                primary == "aether.toml" ? ConnectionMethod.WireGuard : ConnectionMethod.Masque);
+            if (keepPrimary) File.Copy(Path.Combine(workDir, primary!), Path.Combine(staging, primary!));
+            progressCallback?.Invoke((15, $"Provisioning {identityType} identity via {acqMethod}..."));
+            await EnsureSelectedLockedAsync(staging, targetMethod, acqMethod, progressCallback, ct, refresh: true);
+            ct.ThrowIfCancellationRequested();
+            if (!HasValidIdentity(staging, targetMethod))
+                return (false, "Registration incomplete. Previous identity retained.");
+            if (primary != null && !keepPrimary)
+                File.Move(Path.Combine(staging, primary), Path.Combine(workDir, primary), overwrite: true);
+            File.Move(Path.Combine(staging, target), Path.Combine(workDir, target), overwrite: true);
             if (HasValidIdentity(workDir, targetMethod))
             {
                 progressCallback?.Invoke((100, $"{identityType} identity received successfully."));
@@ -1593,6 +1522,15 @@ assigned_endpoint = {TomlString(r.AssignedEndpoint)}
         {
             _logger.LogError(ex, "Failed to fetch single identity {Type} with method {Method}", identityType, acqMethod);
             return (false, ex.Message);
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+            }
+            catch (Exception ex) { _logger.LogWarning(ex, "Could not remove temporary WARP profile"); }
+            _gate.Release();
         }
     }
 
@@ -1618,138 +1556,145 @@ assigned_endpoint = {TomlString(r.AssignedEndpoint)}
         Action<(int Percent, string Text)>? progressCallback,
         CancellationToken ct)
     {
-        acqMethod = (acqMethod ?? "default").Trim().ToLowerInvariant();
-        if (acqMethod == "default")
-        {
-            await EnsureIdentityAsync(workDir, method, progressCallback, ct);
-            return;
-        }
-
         if (HasValidIdentity(workDir, method)) return;
-
         await _gate.WaitAsync(ct);
         try
         {
-            if (HasValidIdentity(workDir, method)) return;
-
-            if (acqMethod == "ech")
-            {
-                var s = _settings.Settings;
-                var echArgs = new List<string> { "--ech", "auto" };
-                var echDns = AetherExtras.BuildEchDnsField(s);
-                if (!string.IsNullOrWhiteSpace(echDns))
-                {
-                    echArgs.Add("--ech-dns");
-                    echArgs.Add(echDns);
-                }
-                if (!string.IsNullOrWhiteSpace(s.AetherEchDomain))
-                {
-                    echArgs.Add("--ech-domain");
-                    echArgs.Add(s.AetherEchDomain.Trim());
-                }
-                var regTarget = GetAetherRegisterTarget(method);
-                await RunAetherRegisterCommandAsync(workDir, echArgs.ToArray(), progressCallback, ct, regTarget);
-                if (HasValidIdentity(workDir, method)) return;
-            }
-            else if (acqMethod == "lantern")
-            {
-                var (socksPort, startedOurselves) = await AcquireLanternProxyAsync(progressCallback, ct);
-                if (socksPort > 0)
-                {
-                    try
-                    {
-                        await ProvisionMethodViaSocksPortAsync(workDir, method, socksPort, progressCallback, ct);
-                    }
-                    finally
-                    {
-                        if (startedOurselves && _lanternEngine != null)
-                        {
-                            try { await _lanternEngine.StopAsync(); } catch { }
-                        }
-                    }
-                    if (HasValidIdentity(workDir, method)) return;
-                }
-            }
-            else if (acqMethod == "veep")
-            {
-                var (socksPort, startedOurselves) = await AcquireVeepProxyAsync(progressCallback, ct);
-                if (socksPort > 0)
-                {
-                    try
-                    {
-                        await ProvisionMethodViaSocksPortAsync(workDir, method, socksPort, progressCallback, ct);
-                    }
-                    finally
-                    {
-                        if (startedOurselves && _veepEngine != null)
-                        {
-                            try { await _veepEngine.StopAsync(); } catch { }
-                        }
-                    }
-                    if (HasValidIdentity(workDir, method)) return;
-                }
-            }
-            else if (acqMethod == "v2ray")
-            {
-                var (socksPort, startedOurselves, clearPortOverride) = await AcquireV2RayProxyAsync(progressCallback, ct);
-                if (socksPort > 0)
-                {
-                    try
-                    {
-                        await ProvisionMethodViaSocksPortAsync(workDir, method, socksPort, progressCallback, ct);
-                    }
-                    finally
-                    {
-                        await ReleaseV2RayProxyAsync(startedOurselves, clearPortOverride);
-                    }
-                    if (HasValidIdentity(workDir, method)) return;
-                }
-            }
-            else if (acqMethod == "shard")
-            {
-                var (socksPort, startedOurselves) = await AcquireProxyAsync(progressCallback, ct);
-                if (socksPort > 0)
-                {
-                    try
-                    {
-                        await ProvisionMethodViaSocksPortAsync(workDir, method, socksPort, progressCallback, ct);
-                    }
-                    finally
-                    {
-                        if (startedOurselves)
-                        {
-                            try { await _shardEngine.StopAsync(); } catch { }
-                            try { await _v2rayEngine.StopAsync(); } catch { }
-                        }
-                    }
-                    if (HasValidIdentity(workDir, method)) return;
-                }
-            }
-            else if (acqMethod == "foxy")
-            {
-                var (socksPort, startedOurselves) = await AcquireFoxyProxyAsync(progressCallback, ct);
-                if (socksPort > 0)
-                {
-                    try
-                    {
-                        await ProvisionMethodViaSocksPortAsync(workDir, method, socksPort, progressCallback, ct);
-                    }
-                    finally
-                    {
-                        if (startedOurselves && _foxyEngine != null)
-                        {
-                            try { await _foxyEngine.StopAsync(); } catch { }
-                        }
-                    }
-                    if (HasValidIdentity(workDir, method)) return;
-                }
-            }
-
-            await EnsureIdentityAsync(workDir, method, progressCallback, ct);
+            await EnsureSelectedLockedAsync(workDir, method, acqMethod, progressCallback, ct);
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    private async Task EnsureSelectedLockedAsync(string workDir, ConnectionMethod method, string acqMethod,
+        Action<(int Percent, string Text)>? progressCallback, CancellationToken ct, bool refresh = false)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (HasValidIdentity(workDir, method)) return;
+        acqMethod = (acqMethod ?? "default").Trim().ToLowerInvariant();
+        if (acqMethod == "direct")
+        {
+            await ProvisionInternalAsync(workDir, method, socksPort: null, ct);
+            if (!HasValidIdentity(workDir, method)) throw new InvalidDataException("Direct registration incomplete.");
+            return;
+        }
+
+        if (acqMethod == "ech")
+        {
+            var s = _settings.Settings;
+            var echArgs = new List<string> { "--ech", "auto" };
+            var echDns = AetherExtras.BuildEchDnsField(s);
+            if (!string.IsNullOrWhiteSpace(echDns))
+            {
+                echArgs.Add("--ech-dns");
+                echArgs.Add(echDns);
+            }
+            if (!string.IsNullOrWhiteSpace(s.AetherEchDomain))
+            {
+                echArgs.Add("--ech-domain");
+                echArgs.Add(s.AetherEchDomain.Trim());
+            }
+            var regTarget = GetAetherRegisterTarget(method);
+            await RunAetherRegisterCommandAsync(workDir, echArgs.ToArray(), progressCallback, ct, regTarget);
+            if (HasValidIdentity(workDir, method)) return;
+            throw new InvalidDataException("ECH registration did not produce a valid identity.");
+        }
+        else if (acqMethod == "lantern")
+        {
+            var (socksPort, startedOurselves) = await AcquireLanternProxyAsync(progressCallback, ct);
+            if (socksPort > 0)
+            {
+                try
+                {
+                    await ProvisionMethodViaSocksPortAsync(workDir, method, socksPort, progressCallback, ct);
+                }
+                finally
+                {
+                    if (startedOurselves && _lanternEngine != null)
+                    {
+                        try { await _lanternEngine.StopAsync(); } catch { }
+                    }
+                }
+                if (HasValidIdentity(workDir, method)) return;
+            }
+        }
+        else if (acqMethod == "veep")
+        {
+            var (socksPort, startedOurselves) = await AcquireVeepProxyAsync(progressCallback, ct);
+            if (socksPort > 0)
+            {
+                try
+                {
+                    await ProvisionMethodViaSocksPortAsync(workDir, method, socksPort, progressCallback, ct);
+                }
+                finally
+                {
+                    if (startedOurselves && _veepEngine != null)
+                    {
+                        try { await _veepEngine.StopAsync(); } catch { }
+                    }
+                }
+                if (HasValidIdentity(workDir, method)) return;
+            }
+        }
+        else if (acqMethod == "v2ray")
+        {
+            var (socksPort, startedOurselves, clearPortOverride) = await AcquireV2RayProxyAsync(progressCallback, ct);
+            if (socksPort > 0)
+            {
+                try
+                {
+                    await ProvisionMethodViaSocksPortAsync(workDir, method, socksPort, progressCallback, ct);
+                }
+                finally
+                {
+                    await ReleaseV2RayProxyAsync(startedOurselves, clearPortOverride);
+                }
+                if (HasValidIdentity(workDir, method)) return;
+            }
+        }
+        else if (acqMethod == "shard")
+        {
+            var (socksPort, startedOurselves) = await AcquireEngineProxyAsync(_shardEngine, "SHARD", 35000, progressCallback, ct);
+            if (socksPort > 0)
+            {
+                try
+                {
+                    await ProvisionMethodViaSocksPortAsync(workDir, method, socksPort, progressCallback, ct);
+                }
+                finally
+                {
+                    if (startedOurselves)
+                    {
+                        try { await _shardEngine.StopAsync(); } catch { }
+                        }
+                }
+                if (HasValidIdentity(workDir, method)) return;
+            }
+        }
+        else if (acqMethod == "foxy")
+        {
+            var (socksPort, startedOurselves) = await AcquireFoxyProxyAsync(progressCallback, ct);
+            if (socksPort > 0)
+            {
+                try
+                {
+                    await ProvisionMethodViaSocksPortAsync(workDir, method, socksPort, progressCallback, ct);
+                }
+                finally
+                {
+                    if (startedOurselves && _foxyEngine != null)
+                    {
+                        try { await _foxyEngine.StopAsync(); } catch { }
+                    }
+                }
+                if (HasValidIdentity(workDir, method)) return;
+            }
+        }
+
+        ct.ThrowIfCancellationRequested();
+        await EnsureAutomaticLockedAsync(workDir, method, progressCallback, ct, refresh);
     }
 }

@@ -238,7 +238,8 @@ public static class V2RayLinkParser
         var sec = query["security"]?.ToLowerInvariant() ?? (string.IsNullOrEmpty(pbk) ? "none" : "reality");
         var net = query["type"]?.ToLowerInvariant() ?? query["headerType"]?.ToLowerInvariant() ?? "tcp";
         var sni = query["sni"] ?? query["host"];
-        var path = query["path"] ?? query["serviceName"];
+        var path = net == "grpc" && !string.IsNullOrWhiteSpace(query["serviceName"])
+            ? query["serviceName"] : query["path"];
 
         return new V2RayConfigEntry
         {
@@ -250,6 +251,7 @@ public static class V2RayLinkParser
             UserId = Uri.UnescapeDataString(uri.UserInfo),
             Security = sec,
             Network = net == "splithttp" ? "xhttp" : net,
+            XHttpMode = net is "xhttp" or "splithttp" ? query["mode"] : null,
             Sni = sni,
             Host = query["host"] ?? sni,
             Path = path,
@@ -284,7 +286,8 @@ public static class V2RayLinkParser
             : (!string.IsNullOrEmpty(pbk) ? "reality" : "tls");
         var sni = query["sni"] ?? query["host"];
         var net = query["type"]?.ToLowerInvariant() ?? "tcp";
-        var path = query["path"] ?? query["serviceName"];
+        var path = net == "grpc" && !string.IsNullOrWhiteSpace(query["serviceName"])
+            ? query["serviceName"] : query["path"];
 
         return new V2RayConfigEntry
         {
@@ -296,6 +299,7 @@ public static class V2RayLinkParser
             UserId = Uri.UnescapeDataString(uri.UserInfo),
             Security = sec,
             Network = net == "splithttp" ? "xhttp" : net,
+            XHttpMode = net is "xhttp" or "splithttp" ? query["mode"] : null,
             Sni = sni,
             Host = query["host"] ?? sni,
             Path = path,
@@ -555,6 +559,8 @@ public static class V2RayLinkParser
                 (entry.Network.Equals("grpc", StringComparison.OrdinalIgnoreCase) ? "serviceName" : "path", entry.Path),
                 ("pbk", entry.PublicKey),
                 ("sid", entry.ShortId),
+                ("mode", entry.XHttpMode),
+                ("fp", entry.Fingerprint),
                 ("flow", entry.Flow)),
             "trojan" => BuildUriShareLink(entry, "trojan",
                 ("security", entry.Security),
@@ -564,6 +570,8 @@ public static class V2RayLinkParser
                 (entry.Network.Equals("grpc", StringComparison.OrdinalIgnoreCase) ? "serviceName" : "path", entry.Path),
                 ("pbk", entry.PublicKey),
                 ("sid", entry.ShortId),
+                ("mode", entry.XHttpMode),
+                ("fp", entry.Fingerprint),
                 ("flow", entry.Flow)),
             "hysteria2" or "hy2" => BuildUriShareLink(entry, "hysteria2",
                 ("sni", entry.Sni ?? entry.Host)),
@@ -580,11 +588,16 @@ public static class V2RayLinkParser
         string scheme,
         params (string Key, string? Value)[] parameters)
     {
+        var credentials = Uri.EscapeDataString(entry.UserId);
+        if (scheme == "tuic" && !string.IsNullOrEmpty(entry.Password))
+            credentials += ":" + Uri.EscapeDataString(entry.Password);
         var query = string.Join("&", parameters
+            .Append((Key: "alpn", Value: entry.Alpn))
+            .Append((Key: "allowInsecure", Value: entry.AllowInsecure ? "1" : null))
             .Where(p => !string.IsNullOrEmpty(p.Value))
             .Select(p => $"{p.Key}={Uri.EscapeDataString(p.Value!)}"));
         var host = FormatUriHost(entry.Address);
-        return $"{scheme}://{Uri.EscapeDataString(entry.UserId)}@{host}:{entry.Port}"
+        return $"{scheme}://{credentials}@{host}:{entry.Port}"
                + (query.Length > 0 ? $"?{query}" : "")
                + $"#{Uri.EscapeDataString(entry.Name)}";
     }

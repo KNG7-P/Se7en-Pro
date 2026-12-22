@@ -11,6 +11,7 @@ internal static class MihomoConfigBuilder
 {
     internal static bool SupportsSocksUdp(ConnectionMethod method)
         => method.IsAether()
+           || method.IsProton()
            || method == ConnectionMethod.WarpOverV2Ray
            || method == ConnectionMethod.Shard
            || method == ConnectionMethod.Lantern
@@ -50,7 +51,8 @@ internal static class MihomoConfigBuilder
         IEnumerable<string> engineProcessNames,
         SplitRoutingPlan? plan = null)
     {
-        var requiresAuth = LanPolicy.CanExpose(s);
+
+        var requiresAuth = !activeMethod.IsProton() && LanPolicy.CanExpose(s);
         var supportsSocksUdp = SupportsSocksUdp(activeMethod);
         var hasDirectOut = !string.IsNullOrEmpty(realIfaceName);
         plan ??= SplitRoutingPlan.Disabled;
@@ -72,6 +74,9 @@ internal static class MihomoConfigBuilder
         sb.AppendLine("  stack: gvisor");
         sb.AppendLine($"  device: {tunInterfaceName}");
         sb.AppendLine($"  mtu: {activeTunMtu}");
+
+        if (activeMethod.IsProton())
+            sb.AppendLine("  dns-hijack: []");
         sb.AppendLine("  auto-route: false");
         sb.AppendLine("  auto-redirect: false");
         sb.AppendLine("  auto-detect-interface: false");

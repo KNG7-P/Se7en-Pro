@@ -20,6 +20,8 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
     private readonly AetherEngine _outer;
     private readonly TunnelCoreManager _psiphon;
     private readonly TorEngine _tor;
+    private readonly ProtonAetherEngine? _proton;
+    private readonly VpnGateEngine? _vpnGate;
     private readonly V2RayEngine _v2ray;
     private readonly FoxyEngine _foxy;
     private readonly ShardEngine _shard;
@@ -62,7 +64,9 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
         ShardEngine shard,
         LanternEngine lantern,
         VeepEngine veep,
-        ConnectionMethod method)
+        ConnectionMethod method,
+        VpnGateEngine? vpnGate = null,
+        ProtonAetherEngine? proton = null)
     {
         _logger = logger;
         _settings = settings;
@@ -75,6 +79,8 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
         _lantern = lantern;
         _veep = veep;
         _method = method;
+        _vpnGate = vpnGate;
+        _proton = proton;
 
         AttachEvents(OuterEngine, isOuter: true);
         AttachEvents(InnerEngine, isOuter: false);
@@ -86,11 +92,13 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
     private IConnectionEngine InnerEngine =>
         _method switch
         {
-            ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray => _tor,
+            ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray or ConnectionMethod.TorOverLantern => _tor,
             ConnectionMethod.WarpOverV2Ray => _outer,
             ConnectionMethod.FoxyOverWarp or ConnectionMethod.FoxyOverV2Ray => _foxy,
             ConnectionMethod.LanternOverWarp => _lantern,
             ConnectionMethod.VeepOverWarp => _veep,
+            ConnectionMethod.UsqueProton => _proton ?? throw new InvalidOperationException("Missing Proton Aether engine."),
+            ConnectionMethod.VpnGateOverWarp or ConnectionMethod.VpnGateOverLantern or ConnectionMethod.VpnGateOverFoxy => _vpnGate ?? throw new InvalidOperationException("Missing VPN Gate engine."),
             _ => _psiphon,
         };
 
@@ -100,8 +108,9 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
             ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.TorOverV2Ray
                             or ConnectionMethod.WarpOverV2Ray
                             or ConnectionMethod.FoxyOverV2Ray => _v2ray,
-            ConnectionMethod.PsiphonOverFoxy => _foxy,
-            ConnectionMethod.PsiphonOverLantern => _lantern,
+            ConnectionMethod.PsiphonOverFoxy or ConnectionMethod.VpnGateOverFoxy => _foxy,
+            ConnectionMethod.PsiphonOverLantern or ConnectionMethod.VpnGateOverLantern or ConnectionMethod.TorOverLantern => _lantern,
+            ConnectionMethod.PsiphonOverTor => _tor,
             _ => _outer,
         };
 
@@ -114,8 +123,9 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
 
     private string OuterLegName =>
         IsV2RayOuter ? "V2Ray"
-        : _method == ConnectionMethod.PsiphonOverFoxy ? "Foxy"
-        : _method == ConnectionMethod.PsiphonOverLantern ? "Lantern"
+        : _method is ConnectionMethod.PsiphonOverFoxy or ConnectionMethod.VpnGateOverFoxy ? "Foxy"
+        : _method == ConnectionMethod.PsiphonOverTor ? "Tor"
+        : _method is ConnectionMethod.PsiphonOverLantern or ConnectionMethod.VpnGateOverLantern or ConnectionMethod.TorOverLantern ? "Lantern"
         : "WARP";
 
     public int SocksProxyPort => InnerEngine.SocksProxyPort;
@@ -221,6 +231,17 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
                 return;
             }
 
+            if (_method == ConnectionMethod.PsiphonOverTor)
+            {
+                await RunPsiphonOverHttpEngineAsync(_tor, "Tor", "tor", ChainedTorInnerBudgetSec,
+                    resetOuterOverrides: () =>
+                    {
+                        TorEngine.Socks5ProxyOverride = null;
+                        _tor.ReadyTimeoutOverride = TimeSpan.FromSeconds(ChainedTorInnerBudgetSec);
+                    }, ct);
+                return;
+            }
+
             if (_method == ConnectionMethod.PsiphonOverLantern)
             {
                 await RunPsiphonOverHttpEngineAsync(
@@ -229,6 +250,69 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
                     "lantern",
                     ChainedLanternInnerBudgetSec,
                     resetOuterOverrides: () => LanternEngine.UpstreamProxyOverride = null,
+                    ct);
+                return;
+            }
+
+            if (_method == ConnectionMethod.TorOverLantern)
+            {
+                await RunSocksInnerOverOuterEngineAsync(
+                    _lantern,
+                    "Lantern",
+                    "lantern",
+                    ChainedLanternInnerBudgetSec,
+                    "Tor",
+                    resetOuterOverrides: () => LanternEngine.UpstreamProxyOverride = null,
+                    startInnerAsync: socksPort =>
+                    {
+                        TorEngine.Socks5ProxyOverride = $"127.0.0.1:{socksPort}";
+                        _tor.ReadyTimeoutOverride = TimeSpan.FromSeconds(ChainedTorInnerBudgetSec + 10);
+                        return _tor.StartAsync();
+                    },
+                    ct);
+                return;
+            }
+
+            if (_method == ConnectionMethod.VpnGateOverLantern)
+            {
+                await RunSocksInnerOverOuterEngineAsync(
+                    _lantern,
+                    "Lantern",
+                    "lantern",
+                    ChainedLanternInnerBudgetSec,
+                    "VPN Gate",
+                    resetOuterOverrides: () => LanternEngine.UpstreamProxyOverride = null,
+                    startInnerAsync: socksPort =>
+                    {
+                        _vpnGate!.OuterName = "Lantern";
+                        _vpnGate.PreferPort443 = false;
+                        _vpnGate.WarpPort = socksPort;
+                        return _vpnGate.StartAsync();
+                    },
+                    ct);
+                return;
+            }
+
+            if (_method == ConnectionMethod.VpnGateOverFoxy)
+            {
+                await RunSocksInnerOverOuterEngineAsync(
+                    _foxy,
+                    "Foxy",
+                    "foxy",
+                    ChainedFoxyInnerBudgetSec,
+                    "VPN Gate",
+                    resetOuterOverrides: () =>
+                    {
+                        FoxyEngine.UpstreamProxyOverride = null;
+                        FoxyEngine.PreferDualSessionPool = true;
+                    },
+                    startInnerAsync: socksPort =>
+                    {
+                        _vpnGate!.OuterName = "Foxy";
+                        _vpnGate.PreferPort443 = true;
+                        _vpnGate.WarpPort = socksPort;
+                        return _vpnGate.StartAsync();
+                    },
                     ct);
                 return;
             }
@@ -418,18 +502,20 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
             var isTor = _method == ConnectionMethod.TorOverWarp;
             var isFoxy = _method == ConnectionMethod.FoxyOverWarp;
             var isLantern = _method == ConnectionMethod.LanternOverWarp;
+            var isProton = _method == ConnectionMethod.UsqueProton;
+            var isGate = _method == ConnectionMethod.VpnGateOverWarp;
             var isVeep = _method == ConnectionMethod.VeepOverWarp;
-            var label = isTor ? "Tor over WARP"
+            var label = isProton ? "Proton via Aether" : isGate ? "VPN Gate over WARP" : isTor ? "Tor over WARP"
                 : isFoxy ? "Foxy over WARP"
                 : isLantern ? "Lantern over WARP"
                 : isVeep ? "Veep over WARP"
                 : "Psiphon over WARP";
-            var innerName = isTor ? "Tor" : isFoxy ? "Foxy" : isLantern ? "Lantern" : isVeep ? "Veep" : "Psiphon";
+            var innerName = isProton ? "Proton" : isGate ? "VPN Gate" : isTor ? "Tor" : isFoxy ? "Foxy" : isLantern ? "Lantern" : isVeep ? "Veep" : "Psiphon";
 
             Log($"Starting multi-hop chained session ({label})...");
             SetProgress(10, $"{OuterLegName} [1/2]: Connecting...");
 
-            var outerTransport = isTor
+            var outerTransport = isProton ? _settings.Settings.ProtonTransport() : isGate ? _settings.Settings.VpnGateTransport() : isTor
                 ? (!string.IsNullOrWhiteSpace(_settings.Settings.ChainedTorOuterTransport)
                     ? _settings.Settings.ChainedTorOuterTransport
                     : (_settings.Settings.ChainedOuterTransport ?? "auto")).Trim().ToLowerInvariant()
@@ -467,93 +553,68 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
                 _ => autoTarget,
             };
 
-            _outerSocksPort = FindFreeTcpPort();
-            lock (_outerOverridesLock)
-            {
-                _outerSocksPortOverride = _outerSocksPort;
-                _outerMethodOverride = targetMethod;
-            }
-            AetherEngine.SocksPortOverride = _outerSocksPort;
-            AetherEngine.MethodOverride = targetMethod;
-            
-            AetherEngine.UpstreamProxyOverride = "";
-            Log($"Starting outer WARP transport ({targetMethod.ToDisplayName()})...");
-            await _outer.StartAsync();
-
-            var outerBudgetSec = GetAetherOuterTimeoutSeconds();
-            var maxWait = (int)Math.Ceiling(outerBudgetSec * 1000.0 / 500.0);
+            var auto = outerTransport == "auto";
+            var profile = auto ? AetherExtras.OuterProfile(_settings.Settings) : "";
+            var last = auto ? AetherExtras.ReadOuter(_method, profile) : null;
+            var attempts = auto ? AetherExtras.OuterOrder(autoTarget, last) : new[] { targetMethod };
             var outerConnected = false;
-            for (var i = 0; i < maxWait && !ct.IsCancellationRequested; i++)
+            _outerSocksPort = FindFreeTcpPort();
+            foreach (var candidate in attempts)
             {
-                if (_outer.State == ConnectionState.Connected)
+                ct.ThrowIfCancellationRequested();
+                if (candidate != attempts[0])
                 {
-                    
-                    if (await ProbeOuterSocksReadyAsync(_outerSocksPort, ct))
-                    {
-                        
-                        var verified = await VerifyOuterEgressAsync(_outerSocksPort, OuterLegName, targetMethod.ToDisplayName(), ct);
-                        if (verified && _outer.State == ConnectionState.Connected)
-                        {
-                            outerConnected = true;
-                            break;
-                        }
-                    }
+                    Log($"Outer {targetMethod.ToDisplayName()} failed, trying {candidate.ToDisplayName()}.");
+                    await _outer.StopAsync();
+                    ct.ThrowIfCancellationRequested();
+                    SetProgress(25, $"{OuterLegName} [1/2]: Trying {candidate.ToDisplayName()}...");
                 }
-                if (_outer.State is ConnectionState.Error or ConnectionState.Disconnected)
+                else if (candidate.ToString() == last)
+                    Log($"Auto is retrying the last successful transport ({candidate.ToDisplayName()}).");
+
+                targetMethod = candidate;
+                lock (_outerOverridesLock)
                 {
-                    
-                    var graceUntil = DateTime.UtcNow.AddSeconds(6);
-                    while (DateTime.UtcNow < graceUntil && !ct.IsCancellationRequested)
-                    {
-                        if (_outer.State == ConnectionState.Connected
-                            || _outer.State == ConnectionState.Connecting)
-                            break;
-                        await Task.Delay(500, ct);
-                    }
-                    if (_outer.State is ConnectionState.Error or ConnectionState.Disconnected)
-                        break;
+                    _outerSocksPortOverride = _outerSocksPort;
+                    _outerMethodOverride = targetMethod;
                 }
-                await Task.Delay(500, ct);
-            }
-
-            if (!outerConnected && outerTransport == "auto" && !ct.IsCancellationRequested)
-            {
-                var fallbackMethod = targetMethod == ConnectionMethod.WireGuard
-                    ? ConnectionMethod.Masque
-                    : ConnectionMethod.WireGuard;
-                Log($"Outer {targetMethod.ToDisplayName()} transport did not connect; attempting fallback to {fallbackMethod.ToDisplayName()}...");
-                SetProgress(25, $"{OuterLegName} [1/2]: Fallback to {fallbackMethod.ToDisplayName()}...");
-                try { await _outer.StopAsync(); } catch { }
-
-                lock (_outerOverridesLock) _outerMethodOverride = fallbackMethod;
                 AetherEngine.SocksPortOverride = _outerSocksPort;
-                AetherEngine.MethodOverride = fallbackMethod;
+                AetherEngine.MethodOverride = targetMethod;
+
+                AetherEngine.UpstreamProxyOverride = "";
+                Log($"Starting outer WARP transport ({targetMethod.ToDisplayName()})...");
                 await _outer.StartAsync();
 
-                for (var i = 0; i < 160 && !ct.IsCancellationRequested; i++)
+                var outerBudgetSec = GetAetherOuterTimeoutSeconds(targetMethod);
+
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                while (elapsed.Elapsed.TotalSeconds < outerBudgetSec && !ct.IsCancellationRequested)
                 {
                     if (_outer.State == ConnectionState.Connected
-                        && await ProbeOuterSocksReadyAsync(_outerSocksPort, ct))
+                        && await ProbeOuterSocksReadyAsync(_outerSocksPort, ct)
+                        && await VerifyOuterEgressAsync(_outerSocksPort, OuterLegName, targetMethod.ToDisplayName(), ct)
+                        && _outer.State == ConnectionState.Connected)
                     {
-                        var verifiedFallback = await VerifyOuterEgressAsync(_outerSocksPort, OuterLegName, fallbackMethod.ToDisplayName(), ct);
-                        if (verifiedFallback && _outer.State == ConnectionState.Connected)
-                        {
-                            outerConnected = true;
-                            break;
-                        }
+                        outerConnected = true;
+                        break;
                     }
                     if (_outer.State is ConnectionState.Error or ConnectionState.Disconnected)
                     {
-                        var graceUntil = DateTime.UtcNow.AddSeconds(5);
+                        var graceUntil = DateTime.UtcNow.AddSeconds(6);
                         while (DateTime.UtcNow < graceUntil && !ct.IsCancellationRequested)
                         {
-                            if (_outer.State is ConnectionState.Connected or ConnectionState.Connecting) break;
+                            if (_outer.State == ConnectionState.Connected
+                                || _outer.State == ConnectionState.Connecting)
+                                break;
                             await Task.Delay(500, ct);
                         }
-                        if (_outer.State is ConnectionState.Error or ConnectionState.Disconnected) break;
+                        if (_outer.State is ConnectionState.Error or ConnectionState.Disconnected)
+                            break;
                     }
                     await Task.Delay(500, ct);
                 }
+
+                if (outerConnected) break;
             }
 
             if (!outerConnected)
@@ -578,7 +639,7 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
             lock (_outerOverridesLock)
             {
                 if (isTor) _outerSocks5ProxyOverride = $"127.0.0.1:{_outerSocksPort}";
-                else if (!isFoxy && !isLantern && !isVeep) _outerUpstreamProxyUrlOverride = $"http://127.0.0.1:{outerHttpPort}";
+                else if (!isProton && !isGate && !isFoxy && !isLantern && !isVeep) _outerUpstreamProxyUrlOverride = $"http://127.0.0.1:{outerHttpPort}";
             }
             if (isTor)
             {
@@ -595,6 +656,19 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
             {
                 LanternEngine.UpstreamProxyOverride = $"socks5://127.0.0.1:{_outerSocksPort}";
                 await _lantern.StartAsync();
+            }
+            else if (isProton)
+            {
+                _proton!.OuterName = "Aether";
+                _proton.WarpPort = _outerSocksPort;
+                await _proton.StartAsync();
+            }
+            else if (isGate)
+            {
+                _vpnGate!.OuterName = "WARP";
+                _vpnGate.PreferPort443 = false;
+                _vpnGate.WarpPort = _outerSocksPort;
+                await _vpnGate.StartAsync();
             }
             else if (isVeep)
             {
@@ -649,6 +723,8 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
 
             if (innerConnected && !ct.IsCancellationRequested)
             {
+                if (auto && _outer.State == ConnectionState.Connected)
+                    AetherExtras.RememberOuter(_method, profile, targetMethod);
                 SetProgress(100, $"Connected ({label})");
                 SetState(ConnectionState.Connected);
                 Log($"Multi-hop {label} successfully connected!");
@@ -816,6 +892,115 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
         }
     }
 
+    private async Task RunSocksInnerOverOuterEngineAsync(
+        IConnectionEngine outerEngine,
+        string outerDisplayName,
+        string outerProtocolKey,
+        int outerBudgetSec,
+        string innerDisplayName,
+        Action? resetOuterOverrides,
+        Func<int, Task> startInnerAsync,
+        CancellationToken ct)
+    {
+        Log($"Starting multi-hop chained session ({innerDisplayName} over {outerDisplayName})...");
+        SetProgress(10, $"{OuterLegName} [1/2]: Connecting...");
+
+        resetOuterOverrides?.Invoke();
+        if (outerEngine.State is ConnectionState.Connected or ConnectionState.Connecting)
+        {
+            try { await outerEngine.StopAsync(); } catch { }
+        }
+        await outerEngine.StartAsync();
+
+        var maxWait = (int)Math.Ceiling(outerBudgetSec * 1000.0 / 500.0);
+        var outerConnected = false;
+        for (var i = 0; i < maxWait && !ct.IsCancellationRequested; i++)
+        {
+            if (outerEngine.State == ConnectionState.Connected)
+            {
+                var port = outerEngine.SocksProxyPort;
+                if (port > 0 && await ProbeOuterSocksReadyAsync(port, ct))
+                {
+                    outerConnected = true;
+                    break;
+                }
+            }
+            if (outerEngine.State is ConnectionState.Error or ConnectionState.Disconnected) break;
+            await Task.Delay(500, ct);
+        }
+
+        if (!outerConnected)
+        {
+            if (ct.IsCancellationRequested)
+            {
+                await StopInternalAsync();
+                SetState(ConnectionState.Disconnected);
+                return;
+            }
+            Log($"{outerDisplayName} outer leg failed to establish; aborting chained session.");
+            await StopInternalAsync();
+            SetState(ConnectionState.Error);
+            return;
+        }
+
+        var socksPort = outerEngine.SocksProxyPort;
+        var outerOk = await VerifyOuterEgressAsync(socksPort, outerDisplayName, outerProtocolKey, ct);
+        if (!outerOk)
+        {
+            Log($"{outerDisplayName} outer hop did not carry internet traffic; aborting chain.");
+            await StopInternalAsync();
+            SetState(ConnectionState.Error);
+            return;
+        }
+        _stepOneComplete = true;
+        Log($"{outerDisplayName} SOCKS5 inbound ready on 127.0.0.1:{socksPort}. Starting {innerDisplayName} through {outerDisplayName} tunnel...");
+        SetProgress(50, $"{OuterLegName} connected (1/2) -> Connecting to {innerDisplayName} (2/2)...");
+
+        await startInnerAsync(socksPort);
+
+        var innerMaxWait = (int)Math.Ceiling(ChainedPsiphonInnerBudgetSec * 1000.0 / 500.0);
+        var innerConnected = false;
+        for (var i = 0; i < innerMaxWait && !ct.IsCancellationRequested; i++)
+        {
+            if (outerEngine.State is ConnectionState.Error or ConnectionState.Disconnected)
+            {
+                Log($"{outerDisplayName} outer leg dropped while {innerDisplayName} was connecting; aborting chain.");
+                break;
+            }
+            if (InnerEngine.State == ConnectionState.Connected)
+            {
+                var innerPort = InnerEngine.SocksProxyPort;
+                if (innerPort > 0 && await ProbeOuterSocksReadyAsync(innerPort, ct))
+                {
+                    innerConnected = true;
+                    break;
+                }
+            }
+            if (InnerEngine.State is ConnectionState.Error or ConnectionState.Disconnected) break;
+            await Task.Delay(500, ct);
+        }
+
+        if (innerConnected && !ct.IsCancellationRequested)
+        {
+            SetProgress(100, $"Connected ({innerDisplayName} over {outerDisplayName})");
+            SetState(ConnectionState.Connected);
+            Log($"Multi-hop {innerDisplayName} over {outerDisplayName} successfully connected!");
+            TriggerChainedExitProbe(InnerEngine, ct);
+        }
+        else
+        {
+            if (ct.IsCancellationRequested)
+            {
+                await StopInternalAsync();
+                SetState(ConnectionState.Disconnected);
+                return;
+            }
+            Log($"{innerDisplayName} failed to connect through {outerDisplayName}; stopping chained session.");
+            await StopInternalAsync();
+            SetState(ConnectionState.Error);
+        }
+    }
+
     private async Task RunChainedPsiphonWatchdogAsync(
         IConnectionEngine outerEngine,
         string outerDisplayName,
@@ -920,6 +1105,9 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
         _isStopping = true;
         try { _connectCts?.Cancel(); } catch { }
         if (InnerEngine is TunnelCoreManager p) try { p.CancelConnecting(); } catch { }
+        if (_method == ConnectionMethod.PsiphonOverTor) _tor.CancelConnecting();
+        _proton?.CancelConnecting();
+        _vpnGate?.CancelConnecting();
         if (InnerEngine is TorEngine t) try { t.CancelConnecting(); } catch { }
         if (InnerEngine is FoxyEngine f) try { f.CancelConnecting(); } catch { }
         if (InnerEngine is LanternEngine l) try { l.CancelConnecting(); } catch { }
@@ -972,6 +1160,13 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
                 Task.Run(async () =>
                 {
                     try { await InnerEngine.StopAsync(); } catch { }
+                    if (_method == ConnectionMethod.PsiphonOverTor)
+                    {
+                        try { await _tor.StopAsync(); } catch { }
+                        _tor.ReadyTimeoutOverride = null;
+                    }
+                    if (_proton != null) { _proton.WarpPort = 0; _proton.OuterName = "Aether"; }
+                    if (_vpnGate != null) { _vpnGate.WarpPort = 0; _vpnGate.OuterName = "WARP"; _vpnGate.PreferPort443 = false; }
                 }),
                 Task.Run(async () =>
                 {
@@ -1061,9 +1256,11 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
             {
                 var innerTag = _method switch
                 {
-                    ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray => "Tor",
+                    ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray or ConnectionMethod.TorOverLantern => "Tor",
                     ConnectionMethod.FoxyOverWarp or ConnectionMethod.FoxyOverV2Ray => "Foxy",
                     ConnectionMethod.LanternOverWarp => "Lantern",
+                    ConnectionMethod.UsqueProton => "Proton",
+                    ConnectionMethod.VpnGateOverWarp or ConnectionMethod.VpnGateOverLantern or ConnectionMethod.VpnGateOverFoxy => "VPN Gate",
                     ConnectionMethod.VeepOverWarp => "Veep",
                     _ => "Psiphon"
                 };
@@ -1149,9 +1346,11 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
                 {
                     var innerTag = _method switch
                     {
-                        ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray => "Tor",
+                        ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray or ConnectionMethod.TorOverLantern => "Tor",
                         ConnectionMethod.FoxyOverWarp or ConnectionMethod.FoxyOverV2Ray => "Foxy",
                         ConnectionMethod.LanternOverWarp => "Lantern",
+                        ConnectionMethod.UsqueProton => "Proton",
+                        ConnectionMethod.VpnGateOverWarp or ConnectionMethod.VpnGateOverLantern or ConnectionMethod.VpnGateOverFoxy => "VPN Gate",
                         ConnectionMethod.VeepOverWarp => "Veep",
                         ConnectionMethod.WarpOverV2Ray => "WARP",
                         _ => "Psiphon"
@@ -1176,10 +1375,17 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
         }
     }
 
-    private double GetAetherOuterTimeoutSeconds()
+    private double GetAetherOuterTimeoutSeconds(ConnectionMethod? transport = null)
     {
         var s = _settings.Settings;
-        var scanRaw = !string.IsNullOrWhiteSpace(s.AetherScanModeMasque) ? s.AetherScanModeMasque : s.AetherScanMode;
+        var scanRaw = transport switch
+        {
+            ConnectionMethod.WireGuard => s.AetherScanModeWireguard,
+            ConnectionMethod.WarpOnWarp => s.AetherScanModeWarp,
+            ConnectionMethod.MasqueInMasque => s.AetherScanModeMim,
+            _ => s.AetherScanModeMasque
+        };
+        if (string.IsNullOrWhiteSpace(scanRaw)) scanRaw = s.AetherScanMode;
         var scan = (scanRaw ?? "balanced").Trim().ToLowerInvariant();
         double scanSec = scan switch
         {
@@ -1190,7 +1396,10 @@ public sealed class ChainedEngine : IConnectionEngine, IDisposable
             "ironclad" => 180 + 15,
             _ => 120 + 20, 
         };
-        return scanSec + 30 + 20;
+        var budget = scanSec + 50;
+        return transport is ConnectionMethod.WireGuard or ConnectionMethod.WarpOnWarp
+            ? Math.Max(budget, AetherEngine.StartupLimit(transport.Value, scan).TotalSeconds + 15)
+            : budget;
     }
 
         private static string NodeLabel(V2RayConfigEntry c) =>

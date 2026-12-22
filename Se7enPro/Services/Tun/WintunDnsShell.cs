@@ -102,7 +102,7 @@ internal static class WintunDnsShell
     public static async Task SetAdapterMtuAsync(string adapterName, int mtu)
     {
         var args4 = new List<string> { "interface", "ipv4", "set", "subinterface", adapterName, $"mtu={mtu}", "store=active" };
-        var args6 = new List<string> { "interface", "ipv6", "set", "subinterface", adapterName, $"mtu={mtu}", "store=active" };
+        var args6 = new List<string> { "interface", "ipv6", "set", "subinterface", adapterName, $"mtu={Math.Max(1280, mtu)}", "store=active" };
         await Task.WhenAll(
             RunNetshAsync(args4, "netsh ipv4 set subinterface mtu"),
             RunNetshAsync(args6, "netsh ipv6 set subinterface mtu"));

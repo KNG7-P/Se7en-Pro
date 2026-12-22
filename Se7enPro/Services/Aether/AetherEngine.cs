@@ -14,6 +14,8 @@ public sealed class AetherEngine : LocalSocksEngineBase
 
     private string? _activeLastConnWorkDir;
     private string? _activeLastConnBucket;
+    private System.Net.IPEndPoint? _previousEdge;
+    private volatile bool _scanStarted;
 
     public AetherEngine(
         ILogger<AetherEngine> logger,
@@ -27,6 +29,7 @@ public sealed class AetherEngine : LocalSocksEngineBase
 
     protected override async Task BeforeStartAsync(string workDir, CancellationToken ct)
     {
+        IdentityFileGuard.RepairAetherKeys(workDir);
         if (_identityProvisioner.HasValidIdentity(workDir, Method))
         {
             return;
@@ -40,14 +43,11 @@ public sealed class AetherEngine : LocalSocksEngineBase
             return;
         }
 
-        var acqMethod = settings.AetherIdentityAcquisitionMethod ?? "lantern";
-        if (string.Equals(acqMethod, "ech", StringComparison.OrdinalIgnoreCase) || AetherExtras.ShouldDeferProvisioning(settings))
+        var acqMethod = settings.AetherIdentityAcquisitionMethod ?? "default";
+        if (acqMethod == "default" && AetherExtras.ShouldDeferProvisioning(settings))
         {
-            if (AetherExtras.ShouldDeferProvisioning(settings))
-            {
-                Log("[Aether] ECH is on; letting aether register its own WARP identity through the encrypted handshake. SHARD stands by as the fallback.");
-                return;
-            }
+            Log("[Aether] Registering with ECH. Automatic recovery is available.");
+            return;
         }
 
         SetConnectProgress(10, Loc.Of("Checking Cloudflare WARP identity..."));
@@ -61,7 +61,7 @@ public sealed class AetherEngine : LocalSocksEngineBase
 
     public override async Task<bool> RecoverFromMissingPrerequisitesAsync(CancellationToken ct)
     {
-        if (!AetherExtras.ShouldDeferProvisioning(_settings.Settings))
+        if (_settings.Settings.AetherIdentityAcquisitionMethod != "default" || !AetherExtras.ShouldDeferProvisioning(_settings.Settings))
         {
             return false;
         }
@@ -124,15 +124,27 @@ public sealed class AetherEngine : LocalSocksEngineBase
                 ConnectionMethod.MasqueInMasque => !string.IsNullOrEmpty(s.AetherScanModeMim) ? s.AetherScanModeMim : s.AetherScanMode,
                 _ => !string.IsNullOrEmpty(s.AetherScanModeMasque) ? s.AetherScanModeMasque : s.AetherScanMode,
             };
-            return NormalizeScan(scan) switch
-            {
-                "turbo" => TimeSpan.FromSeconds(90),
-                "thorough" => TimeSpan.FromSeconds(240),
-                "verified" => TimeSpan.FromSeconds(240),
-                "ironclad" => TimeSpan.FromSeconds(320),
-                _ => TimeSpan.FromSeconds(180),
-            };
+            return StartupLimit(Method, scan);
         }
+    }
+
+    internal static TimeSpan StartupLimit(ConnectionMethod method, string? scan)
+    {
+        var limit = NormalizeScan(scan) switch
+        {
+            "turbo" => TimeSpan.FromSeconds(90),
+            "thorough" => TimeSpan.FromSeconds(240),
+            "verified" => TimeSpan.FromSeconds(240),
+            "ironclad" => TimeSpan.FromSeconds(320),
+            _ => TimeSpan.FromSeconds(180),
+        };
+
+        return method switch
+        {
+            ConnectionMethod.WireGuard => limit + TimeSpan.FromSeconds(60),
+            ConnectionMethod.WarpOnWarp => limit + TimeSpan.FromSeconds(90),
+            _ => limit
+        };
     }
 
     private static int? _socksPortOverride;
@@ -225,7 +237,7 @@ public sealed class AetherEngine : LocalSocksEngineBase
                 break;
         }
 
-        string peer;
+        var peer = s.GetAetherPeer(method);
         string scanRaw;
         string noizeRaw;
         string ipVerRaw;
@@ -233,25 +245,21 @@ public sealed class AetherEngine : LocalSocksEngineBase
         switch (method)
         {
             case ConnectionMethod.WireGuard:
-                peer = !string.IsNullOrWhiteSpace(s.AetherEndpointWireguard) ? s.AetherEndpointWireguard : s.AetherManualPeer;
                 scanRaw = !string.IsNullOrWhiteSpace(s.AetherScanModeWireguard) ? s.AetherScanModeWireguard : s.AetherScanMode;
                 noizeRaw = !string.IsNullOrWhiteSpace(s.AetherNoizeWireguard) ? s.AetherNoizeWireguard : s.AetherNoize;
                 ipVerRaw = !string.IsNullOrWhiteSpace(s.AetherIpVersionWireguard) ? s.AetherIpVersionWireguard : s.AetherIpVersion;
                 break;
             case ConnectionMethod.WarpOnWarp:
-                peer = !string.IsNullOrWhiteSpace(s.AetherEndpointWarp) ? s.AetherEndpointWarp : s.AetherManualPeer;
                 scanRaw = !string.IsNullOrWhiteSpace(s.AetherScanModeWarp) ? s.AetherScanModeWarp : s.AetherScanMode;
                 noizeRaw = !string.IsNullOrWhiteSpace(s.AetherNoizeWarp) ? s.AetherNoizeWarp : s.AetherNoize;
                 ipVerRaw = !string.IsNullOrWhiteSpace(s.AetherIpVersionWarp) ? s.AetherIpVersionWarp : s.AetherIpVersion;
                 break;
             case ConnectionMethod.MasqueInMasque:
-                peer = !string.IsNullOrWhiteSpace(s.AetherEndpointMim) ? s.AetherEndpointMim : s.AetherManualPeer;
                 scanRaw = !string.IsNullOrWhiteSpace(s.AetherScanModeMim) ? s.AetherScanModeMim : (string.IsNullOrWhiteSpace(s.AetherScanMode) ? "turbo" : s.AetherScanMode);
                 noizeRaw = !string.IsNullOrWhiteSpace(s.AetherNoizeMim) ? s.AetherNoizeMim : s.AetherNoize;
                 ipVerRaw = !string.IsNullOrWhiteSpace(s.AetherIpVersionMim) ? s.AetherIpVersionMim : s.AetherIpVersion;
                 break;
             default: 
-                peer = !string.IsNullOrWhiteSpace(s.AetherEndpointMasque) ? s.AetherEndpointMasque : s.AetherManualPeer;
                 scanRaw = !string.IsNullOrWhiteSpace(s.AetherScanModeMasque) ? s.AetherScanModeMasque : s.AetherScanMode;
                 noizeRaw = !string.IsNullOrWhiteSpace(s.AetherNoizeMasque) ? s.AetherNoizeMasque : s.AetherNoize;
                 ipVerRaw = !string.IsNullOrWhiteSpace(s.AetherIpVersionMasque) ? s.AetherIpVersionMasque : s.AetherIpVersion;
@@ -263,7 +271,7 @@ public sealed class AetherEngine : LocalSocksEngineBase
         {
             if (AetherExtras.IsClassicGool(s))
             {
-                var wiwOuter = s.AetherWiwOuterPeer?.Trim() ?? "";
+                var wiwOuter = (string.IsNullOrWhiteSpace(s.AetherWiwOuterPeer) ? peer : s.AetherWiwOuterPeer)?.Trim() ?? "";
                 var wiwInner = s.AetherWiwInnerPeer?.Trim() ?? "";
                 if (wiwOuter.Length > 0)
                 {
@@ -321,27 +329,17 @@ public sealed class AetherEngine : LocalSocksEngineBase
                 args.Add(peer);
             }
         }
-        else if (!hasMultiHopPeers)
+        if (method == ConnectionMethod.WarpOnWarp || (peer.Length == 0 && !hasMultiHopPeers))
         {
             args.Add("--scan");
             args.Add(scan);
         }
 
-        var exitLocRaw = method switch
-        {
-            ConnectionMethod.WireGuard => !string.IsNullOrWhiteSpace(s.AetherExitLocWireguard) ? s.AetherExitLocWireguard : s.AetherExitLoc,
-            ConnectionMethod.WarpOnWarp => !string.IsNullOrWhiteSpace(s.AetherExitLocWarp) ? s.AetherExitLocWarp : s.AetherExitLoc,
-            ConnectionMethod.MasqueInMasque => !string.IsNullOrWhiteSpace(s.AetherExitLocMim) ? s.AetherExitLocMim : s.AetherExitLoc,
-            _ => !string.IsNullOrWhiteSpace(s.AetherExitLocMasque) ? s.AetherExitLocMasque : s.AetherExitLoc,
-        };
-        var exitLoc = (exitLocRaw ?? "").Trim();
-        if (exitLoc.Length > 0)
-        {
-            args.Add("--exit-loc");
-            args.Add(exitLoc);
-        }
-
         var noize = (noizeRaw ?? "").Trim();
+
+        if (noize is "" or "default" && (method == ConnectionMethod.WireGuard ||
+            (method == ConnectionMethod.WarpOnWarp && AetherExtras.IsClassicGool(s))))
+            noize = "aggressive";
         if (noize.Length > 0 && !noize.Equals("default", StringComparison.OrdinalIgnoreCase))
         {
             args.Add("--noize");
@@ -369,6 +367,7 @@ public sealed class AetherEngine : LocalSocksEngineBase
         }
         var upstreamArgs = AetherExtras.BuildUpstreamArgs(upstream);
         var transport = AetherExtras.EffectiveTransport(s, upstreamArgs.Count > 0);
+        if (method == ConnectionMethod.WarpOnWarp && AetherExtras.IsGoolH2(s)) transport = "h2";
         var isGool = method == ConnectionMethod.WarpOnWarp;
         var isMasqueTunnel = method is ConnectionMethod.Masque or ConnectionMethod.MasqueInMasque
                              || (isGool && !AetherExtras.IsClassicGool(s));
@@ -378,6 +377,7 @@ public sealed class AetherEngine : LocalSocksEngineBase
             if (transport == "h3" && !forceH2)
             {
                 args.Add("--h3");
+                AetherExtras.AddH3Opener(args, s.AetherMasqueOpener, exePath);
             }
             else
             {
@@ -389,7 +389,7 @@ public sealed class AetherEngine : LocalSocksEngineBase
 
                 args.Add("--h2");
 
-                var shouldFragment = isGool ? (s.AetherFragmentWireguard || s.AetherFragment) : s.AetherFragment;
+                var shouldFragment = isGool ? (s.AetherGoolFragment ?? (s.AetherFragmentWireguard || s.AetherFragment)) : s.AetherFragment;
                 if (shouldFragment)
                 {
                     args.Add("--fragment");
@@ -430,7 +430,10 @@ public sealed class AetherEngine : LocalSocksEngineBase
         var lastConnBucket = AetherExtras.LastConnBucketKey(method, transport, AetherExtras.IsClassicGool(s), isChained);
         _activeLastConnWorkDir = workDir;
         _activeLastConnBucket = lastConnBucket;
-        AetherExtras.RestoreLastConn(workDir, lastConnBucket, s.AetherCacheEdges);
+        AetherExtras.RestoreLastConn(workDir, lastConnBucket, s.AetherCacheEdges, Log);
+        _scanStarted = false;
+        _previousEdge = s.AetherCacheEdges && method == ConnectionMethod.Masque && peer.Length == 0
+            ? AetherExtras.SavedMasqueEdge(workDir) : null;
 
         if (s.AetherCacheEdges)
         {
@@ -467,10 +470,6 @@ public sealed class AetherEngine : LocalSocksEngineBase
         _obfuscationLabel = "";
         PublishRoute();
 
-        Log($"Launching Aether ({method.ToDisplayName()}, scan={scan}"
-          + (method is ConnectionMethod.Masque or ConnectionMethod.MasqueInMasque ? $", transport={_transportLabel}" : "")
-          + (noize.Length > 0 ? $", noize={noize}" : "") + ").");
-
         _candidatesFound = 0;
         _serverEndpointAddress = "";
         _reportedMasqueHttp400 = false;
@@ -485,12 +484,17 @@ public sealed class AetherEngine : LocalSocksEngineBase
             [isMasque ? "AETHER_MASQUE_MTU" : "AETHER_WG_MTU"] = aetherMtu.ToString(),
             ["AETHER_MASQUE_VALIDATE_SECS"] = validateSecsStr,
             ["AETHER_WG_VALIDATE_SECS"] = validateSecsStr,
-            ["AETHER_PERF_PROFILE"] = "high",
+            ["AETHER_PERF_PROFILE"] = method is ConnectionMethod.WireGuard or ConnectionMethod.WarpOnWarp ? "auto" : "high",
             ["AETHER_STATS"] = "1",
             ["AETHER_STATS_SECS"] = "86400"
         };
 
-        var isFragmentActive = isMasqueTunnel ? (isGool ? (s.AetherFragmentWireguard || s.AetherFragment) : s.AetherFragment) : s.AetherFragmentWireguard;
+        AetherExtras.ConfigureGoolBuffers(env, s, method);
+        var scanLabel = args.Contains("--scan") ? scan : "manual endpoint";
+        Log($"Launching Aether ({method.ToDisplayName()}, scan policy={scanLabel}"
+          + (isMasque ? $", transport={transport}" : "")
+          + $", noize={(noize.Length > 0 ? noize : "default")}, performance={env["AETHER_PERF_PROFILE"]}).");
+        var isFragmentActive = isMasqueTunnel ? (isGool ? (s.AetherGoolFragment ?? (s.AetherFragmentWireguard || s.AetherFragment)) : s.AetherFragment) : s.AetherFragmentWireguard;
         if (isFragmentActive && (transport == "h2" || string.IsNullOrWhiteSpace(s.AetherMasqueTransport)))
         {
             env["AETHER_MASQUE_H2_FRAGMENT"] = "1";
@@ -500,9 +504,9 @@ public sealed class AetherEngine : LocalSocksEngineBase
             env["AETHER_MASQUE_H2_FRAGMENT_DELAY"] = fragDelay;
         }
 
-        if (isMasque && !string.IsNullOrWhiteSpace(s.AetherMasqueSni))
+        if (isMasque)
         {
-            env["AETHER_MASQUE_SNI"] = s.AetherMasqueSni.Trim();
+            env["AETHER_MASQUE_SNI"] = AetherExtras.ResolveMasqueSni(s.AetherMasqueSni);
         }
 
         var primer = transport == "h2" ? "2\n" : "1\n";
@@ -543,8 +547,15 @@ public sealed class AetherEngine : LocalSocksEngineBase
         }
     }
 
-        protected override void OnCoreLine(string line)
+    protected override void OnCoreLine(string line)
     {
+        if (line.Contains("scan mode=", StringComparison.OrdinalIgnoreCase)) _scanStarted = true;
+
+        if (State == ConnectionState.Connected &&
+            (line.Contains("socks5 server listening", StringComparison.OrdinalIgnoreCase) ||
+             line.Contains("masque exit:", StringComparison.OrdinalIgnoreCase)))
+            AetherExtras.SnapshotLastConn(_activeLastConnWorkDir, _activeLastConnBucket);
+
         var edge = Extract(line, "using cloudflare edge ");
         if (edge is not null)
         {
@@ -702,7 +713,14 @@ public sealed class AetherEngine : LocalSocksEngineBase
 
     protected override void OnTunnelConnected(int socksPort, int httpPort, CancellationToken ct)
     {
+        IdentityFileGuard.RepairAetherKeys(WorkDirectory);
         AetherExtras.SnapshotLastConn(_activeLastConnWorkDir, _activeLastConnBucket);
+        if (_previousEdge is { } previous && _activeLastConnWorkDir is { } dir &&
+            AetherExtras.SavedMasqueEdge(dir) is { } current)
+        {
+            var edge = previous.Equals(current) ? "same as saved edge" : "different from saved edge";
+            Log($"MASQUE edge {current} ({edge}, {(_scanStarted ? "scan started" : "no scan reported")}).");
+        }
         base.OnTunnelConnected(socksPort, httpPort, ct);
     }
 
@@ -722,7 +740,7 @@ public sealed class AetherEngine : LocalSocksEngineBase
         return value.Length == 0 ? null : value;
     }
 
-    private static string NormalizeScan(string? mode) =>
+    internal static string NormalizeScan(string? mode) =>
         (mode ?? "").Trim().ToLowerInvariant() switch
         {
             "turbo" => "turbo",

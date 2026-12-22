@@ -24,7 +24,6 @@ public sealed class FxaClient
     private readonly CookieContainer _cookies = new();
     private readonly FastlyChallengeSolver _challengeSolver;
     private readonly HttpClient _http;
-    private readonly SemaphoreSlim _refreshGate = new(1, 1);
 
     public FxaClient(ILogger logger, Func<IWebProxy?>? proxyProvider = null)
     {
@@ -58,7 +57,6 @@ public sealed class FxaClient
         Func<string, CancellationToken, Task<string>>? captchaSolver = null)
     {
         email = email.Trim();
-        password = password.Trim();
         try
         {
             var authPw = FxaCrypto.DeriveAuthPw(email, password);
@@ -75,6 +73,7 @@ public sealed class FxaClient
             return new FxaLoginResult(true, false, sessionToken,
                 await CompleteLoginAsync(email, sessionToken, captchaSolver, ct).ConfigureAwait(false), null);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             _logger.LogError(ex, "FxA login failed for {Email}: {Message}", email, ex.Message);
@@ -98,6 +97,7 @@ public sealed class FxaClient
             return new FxaLoginResult(true, false, sessionToken,
                 await CompleteLoginAsync(email, sessionToken, captchaSolver, ct).ConfigureAwait(false), null);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             _logger.LogError(ex, "FxA verification failed for {Email}: {Message}", email, ex.Message);
@@ -121,10 +121,12 @@ public sealed class FxaClient
             if (string.IsNullOrWhiteSpace(account.Email))
             {
                 var fetchedEmail = await TryFetchProfileEmailAsync(account.AccessToken, ct).ConfigureAwait(false);
-                account.Email = string.IsNullOrWhiteSpace(fetchedEmail) ? "firefox-account@mozilla" : fetchedEmail;
+                account.Email = string.IsNullOrWhiteSpace(fetchedEmail)
+                    ? $"Firefox ({account.Id[..8]})" : fetchedEmail;
             }
             return new FxaLoginResult(true, false, sessionToken, account, null);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             _logger.LogError(ex, "FxA browser login completion failed: {Message}", ex.Message);
@@ -148,6 +150,7 @@ public sealed class FxaClient
             using var doc = JsonDocument.Parse(json);
             return doc.RootElement.TryGetProperty("email", out var e) ? e.GetString()?.Trim() : null;
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch
         {
             return null;
@@ -163,9 +166,13 @@ public sealed class FxaClient
             return false;
         }
 
-        await _refreshGate.WaitAsync(ct).ConfigureAwait(false);
+        var previousAccess = account.AccessToken;
+        await account.RefreshGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (previousAccess != account.AccessToken && account.TokenExpiryEpochSeconds > DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 300)
+                return true;
+            var session = account.SessionToken;
             var body = JsonSerializer.Serialize(new
             {
                 client_id = ClientId,
@@ -209,6 +216,7 @@ public sealed class FxaClient
                     ? s : null;
                 var expiry = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + (expiresIn ?? 3600);
 
+                if (session != account.SessionToken) return false;
                 account.ApplyRefreshedTokens(accessToken,
                     string.IsNullOrWhiteSpace(refreshToken) ? account.RefreshToken : refreshToken, expiry, persistUnderLock);
                 _logger.LogInformation("Refreshed access token for Firefox account {Email}.", account.Email);
@@ -226,7 +234,7 @@ public sealed class FxaClient
         }
         finally
         {
-            _refreshGate.Release();
+            account.RefreshGate.Release();
         }
     }
 
@@ -260,6 +268,9 @@ public sealed class FxaClient
             var accessToken = doc.RootElement.GetProperty("access_token").GetString() ?? "";
             var refreshToken = doc.RootElement.TryGetProperty("refresh_token", out var r) ? r.GetString() ?? "" : "";
             var expiresIn = doc.RootElement.TryGetProperty("expires_in", out var e) ? e.GetInt64() : 86400;
+
+            if (string.IsNullOrWhiteSpace(accessToken) || string.IsNullOrWhiteSpace(refreshToken) || expiresIn <= 0)
+                throw new InvalidOperationException("Mozilla did not issue usable offline credentials. Sign in again.");
 
             return new FirefoxAccountInfo
             {

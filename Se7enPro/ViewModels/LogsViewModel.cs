@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -22,6 +23,8 @@ public enum LogEngineFilter
     Foxy,
     Lantern,
     Veep,
+    Proton,
+    VpnGate,
     Chain,
     System,
 }
@@ -43,9 +46,9 @@ public enum LogSeverity
 
 public sealed record LogLine(string Time, string Channel, LogSeverity Severity, string Message)
 {
-        public string ChannelLabel => Channel.ToUpperInvariant();
+    public string ChannelLabel => Channel.ToUpperInvariant();
 
-        public string Raw => string.IsNullOrEmpty(Time)
+    public string Raw => string.IsNullOrEmpty(Time)
         ? $"[{Channel}] {Message}"
         : $"{Time} [{Channel}] {Message}";
 }
@@ -55,10 +58,12 @@ public sealed partial class LogsViewModel : PageViewModelBase
     private readonly ITunnelCoreManager _tunnel;
     private readonly ISettingsService _settings;
     private readonly INavigationService _navigation;
+    private readonly ITunManager _tun;
     private const int MaxDisplayedLines = 1000;
     private const int PruneChunk = 150;
 
     private readonly ConcurrentQueue<string> _pending = new();
+    internal bool IsDraggingScrollBar { get; set; }
     private readonly UiTimer _flushTimer;
     private readonly List<LogLine> _allLines = new();
     private readonly EventHandler<PageViewModelBase?> _navigatedHandler;
@@ -70,7 +75,9 @@ public sealed partial class LogsViewModel : PageViewModelBase
     public override string Route => "logs";
     public override string Icon => "TextBoxOutline";
 
-    public IReadOnlyList<LogEngineFilterItem> EngineFilterOptions { get; } = new List<LogEngineFilterItem>
+    public ObservableCollection<LogEngineFilterItem> EngineFilterOptions { get; } = new();
+
+    private readonly LogEngineFilterItem[] _filters =
     {
         new(LogEngineFilter.All, "All Logs", "FormatListBulleted", ""),
         new(LogEngineFilter.Errors, "Errors & Warnings", "AlertOutline", ""),
@@ -82,13 +89,24 @@ public sealed partial class LogsViewModel : PageViewModelBase
         new(LogEngineFilter.Lantern, "Lantern", "RadioTower", LogTags.Lantern),
         new(LogEngineFilter.Veep, "Veep", "ShieldCheck", LogTags.Veep),
         new(LogEngineFilter.V2Ray, "V2Ray / Xray", "HubOutline", LogTags.V2Ray),
+        new(LogEngineFilter.Proton, "Proton", "ShieldOutline", LogTags.Proton),
+        new(LogEngineFilter.VpnGate, "VPN Gate", "Earth", LogTags.VpnGate),
         new(LogEngineFilter.Chain, "Chained", "LinkVariant", LogTags.Chain),
         new(LogEngineFilter.Tunnel, "TUN & Routing", "Routes", LogTags.Tun),
         new(LogEngineFilter.System, "App & Lifecycle", "ApplicationBracketsOutline", LogTags.App),
     };
 
-    [ObservableProperty]
     private LogEngineFilterItem _selectedEngineFilterItem;
+    public LogEngineFilterItem SelectedEngineFilterItem
+    {
+        get => _selectedEngineFilterItem;
+        set
+        {
+            if (value is null || !SetProperty(ref _selectedEngineFilterItem, value)) return;
+            OnPropertyChanged(nameof(IsEngineFiltered));
+            ReapplyFilter();
+        }
+    }
 
     [ObservableProperty]
     private bool _autoScroll = true;
@@ -98,7 +116,8 @@ public sealed partial class LogsViewModel : PageViewModelBase
 
     public BulkObservableCollection<LogLine> FilteredLines { get; } = new();
 
-    public bool IsDarkTheme => _settings.Settings.Theme switch
+    public bool IsDarkTheme { get; private set; }
+    private bool ReadTheme() => _settings.Settings.Theme switch
     {
         "light" => false,
         "system" => Ui.IsSystemDarkTheme(),
@@ -115,11 +134,13 @@ public sealed partial class LogsViewModel : PageViewModelBase
     private UiTimer? _filterDebounce;
     private int _flushTimerStartQueued;
 
-    public LogsViewModel(ITunnelCoreManager tunnel, ISettingsService settings, INavigationService navigation)
+    public LogsViewModel(ITunnelCoreManager tunnel, ISettingsService settings, INavigationService navigation, ITunManager tun)
     {
         _tunnel = tunnel;
         _settings = settings;
+        IsDarkTheme = ReadTheme();
         _navigation = navigation;
+        _tun = tun;
         _settings.SettingsChanged += OnSettingsChanged;
 
         _navigatedHandler = (_, page) =>
@@ -135,17 +156,19 @@ public sealed partial class LogsViewModel : PageViewModelBase
         _navigation.Navigated += _navigatedHandler;
         _isViewActive = navigation.Current is LogsViewModel || navigation.Current?.Route == "logs";
 
-        _selectedEngineFilterItem = EngineFilterOptions[0];
+        _selectedEngineFilterItem = _filters[0];
+        EngineFilterOptions.Add(_selectedEngineFilterItem);
 
         if (tunnel.RecentLog is { } recent)
         {
-            _allLines.AddRange(recent.Select(Parse));
+            _allLines.AddRange(recent.TakeLast(MaxDisplayedLines).Select(Parse));
         }
 
+        _flushTimer = new UiTimer(TimeSpan.FromMilliseconds(100), FlushPending);
         _tunnel.LogLineAppended += OnLogLineAppended;
         _tunnel.LogCleared += OnLogCleared;
-
-        _flushTimer = new UiTimer(TimeSpan.FromMilliseconds(100), FlushPending);
+        _tun.StateChanged += OnTunStateChanged;
+        if (_tun.State != TunState.Off) OnTunStateChanged(_tun, EventArgs.Empty);
 
         ReapplyFilter();
     }
@@ -153,12 +176,6 @@ public sealed partial class LogsViewModel : PageViewModelBase
     partial void OnFilterChanged(string value)
     {
         DebounceFilter();
-    }
-
-    partial void OnSelectedEngineFilterItemChanged(LogEngineFilterItem value)
-    {
-        OnPropertyChanged(nameof(IsEngineFiltered));
-        ReapplyFilter();
     }
 
     [RelayCommand]
@@ -169,9 +186,7 @@ public sealed partial class LogsViewModel : PageViewModelBase
     {
         while (_pending.TryDequeue(out _)) { }
         _allLines.Clear();
-        FilteredLines.Clear();
-        OnPropertyChanged(nameof(HasFilteredLines));
-        OnPropertyChanged(nameof(SearchPlaceholder));
+        ReapplyFilter();
     }
 
     [RelayCommand]
@@ -197,8 +212,40 @@ public sealed partial class LogsViewModel : PageViewModelBase
         _filterDebounce.Start();
     }
 
+    private void RefreshSources()
+    {
+        var channels = new HashSet<string>(StringComparer.Ordinal);
+        bool errors = false;
+        foreach (var line in _allLines)
+        {
+            channels.Add(line.Channel);
+            errors |= line.Severity is LogSeverity.Error or LogSeverity.Warning;
+        }
+        int i = 1;
+        foreach (var item in _filters.Skip(1))
+        {
+            if (item.Filter == LogEngineFilter.Errors ? errors : channels.Contains(item.Channel))
+            {
+                if (i >= EngineFilterOptions.Count || EngineFilterOptions[i] != item)
+                    EngineFilterOptions.Insert(i, item);
+                i++;
+            }
+            else if (i < EngineFilterOptions.Count && EngineFilterOptions[i] == item)
+            {
+                if (item == _selectedEngineFilterItem)
+                {
+                    _selectedEngineFilterItem = _filters[0];
+                    OnPropertyChanged(nameof(SelectedEngineFilterItem));
+                    OnPropertyChanged(nameof(IsEngineFiltered));
+                }
+                EngineFilterOptions.RemoveAt(i);
+            }
+        }
+    }
+
     private void ReapplyFilter()
     {
+        RefreshSources();
         var f = Filter?.Trim();
         var eng = SelectedEngineFilterItem;
         var hasText = !string.IsNullOrEmpty(f);
@@ -215,12 +262,34 @@ public sealed partial class LogsViewModel : PageViewModelBase
 
     private void OnSettingsChanged(object? sender, EventArgs e)
     {
-        Ui.Post(() => OnPropertyChanged(nameof(IsDarkTheme)));
+        Ui.Post(() =>
+        {
+            var dark = ReadTheme();
+            if (dark == IsDarkTheme) return;
+            IsDarkTheme = dark;
+            OnPropertyChanged(nameof(IsDarkTheme));
+        });
+    }
+
+    private void OnTunStateChanged(object? sender, EventArgs e)
+    {
+        var state = _tun.State;
+        var detail = state == TunState.Error ? " " + LogSanitizer.Scrub(_tun.LastError ?? "") : "";
+        var engine = WintunTunManager.NormalizeTunMethod(_settings.Settings.TunMethod) switch
+        {
+            "zeptun" => "Zeptun",
+            "mihomo" => "Mihomo",
+            _ => "tun2socks"
+        };
+        OnLogLineAppended(sender, $"[tun] {engine} {state}{detail}");
     }
 
     private void OnLogLineAppended(object? sender, string line)
     {
         _pending.Enqueue($"{DateTime.Now:HH:mm:ss} {line}");
+
+        if (_pending.Count > MaxDisplayedLines + PruneChunk)
+            for (int i = 0; i < PruneChunk && _pending.TryDequeue(out _); i++) { }
 
         if (Volatile.Read(ref _flushTimerRunning) != 0) return;
         if (Interlocked.CompareExchange(ref _flushTimerStartQueued, 1, 0) != 0) return;
@@ -238,18 +307,18 @@ public sealed partial class LogsViewModel : PageViewModelBase
 
     private void OnLogCleared(object? sender, EventArgs e)
     {
+
+        _pending.Clear();
         Ui.Post(() =>
         {
-            while (_pending.TryDequeue(out _)) { }
             _allLines.Clear();
-            FilteredLines.Clear();
-            OnPropertyChanged(nameof(HasFilteredLines));
-            OnPropertyChanged(nameof(SearchPlaceholder));
+            ReapplyFilter();
         });
     }
 
     private void FlushPending()
     {
+        if (IsDraggingScrollBar) return;
         if (_pending.IsEmpty)
         {
             Volatile.Write(ref _flushTimerRunning, 0);
@@ -269,7 +338,8 @@ public sealed partial class LogsViewModel : PageViewModelBase
         if (batch.Count == 0) return;
 
         _allLines.AddRange(batch);
-        if (_allLines.Count > MaxDisplayedLines + PruneChunk)
+        bool pruned = _allLines.Count > MaxDisplayedLines + PruneChunk;
+        if (pruned)
         {
             _allLines.RemoveRange(0, _allLines.Count - MaxDisplayedLines);
         }
@@ -280,24 +350,17 @@ public sealed partial class LogsViewModel : PageViewModelBase
             return;
         }
 
+        if (pruned || batch.Count > 32)
+        {
+            ReapplyFilter();
+            return;
+        }
+        RefreshSources();
         var f = Filter?.Trim();
-        var eng = SelectedEngineFilterItem;
-        var hasText = !string.IsNullOrEmpty(f);
-
-        var matchingFromBatch = batch.Where(l =>
-            Matches(eng, l) &&
-            (!hasText || l.Message.Contains(f!, StringComparison.OrdinalIgnoreCase))
-        ).ToList();
-
+        var matchingFromBatch = batch.Where(l => Matches(SelectedEngineFilterItem, l) &&
+            (string.IsNullOrEmpty(f) || l.Message.Contains(f, StringComparison.OrdinalIgnoreCase))).ToList();
         if (matchingFromBatch.Count > 0)
         {
-            var keep = MaxDisplayedLines - matchingFromBatch.Count;
-            if (keep < 0) keep = 0;
-            if (FilteredLines.Count > keep)
-            {
-                FilteredLines.RemoveFirst(FilteredLines.Count - keep);
-            }
-
             FilteredLines.AddRange(matchingFromBatch);
             OnPropertyChanged(nameof(HasFilteredLines));
             OnPropertyChanged(nameof(SearchPlaceholder));
@@ -317,13 +380,13 @@ public sealed partial class LogsViewModel : PageViewModelBase
     private static readonly string[] ErrorWords =
         { "error", "fail", "fatal", "panic", "exception", "aborted", "denied", "refused", "unreachable" };
     private static readonly string[] WarningWords =
-        { "warn", "blocked", "bypassed", "retry", "timeout", "expired", "fallback", "dropped" };
+        { "warn", "blocked", "bypassed", "retry", "timeout", "timed out", "deadline exceeded", "expired", "fallback", "dropped" };
     private static readonly string[] SuccessWords =
         { "connected", "established", "listening", "ready", "success", "restored", "up again" };
     private static readonly string[] InfoWords =
         { "notice", "info", "route:", "saved route", "using upstream" };
 
-        private static LogLine Parse(string raw)
+    private static LogLine Parse(string raw)
     {
         var text = raw ?? "";
         var time = "";
@@ -334,10 +397,15 @@ public sealed partial class LogsViewModel : PageViewModelBase
             text = text[9..];
         }
 
-        var channel = LogTags.Of(text) ?? LogTags.App;
-        var message = LogTags.Has(text) ? text[(text.IndexOf(']') + 1)..].TrimStart() : text;
+        var channel = LogTags.Of(text);
+        var message = channel != null ? text[(text.IndexOf(']') + 1)..].TrimStart() : text;
 
-        return new LogLine(time, channel, Classify(message), message);
+        if (channel == LogTags.App && LogTags.Of(message) is { } inner)
+        {
+            channel = inner;
+            message = message[(message.IndexOf(']') + 1)..].TrimStart();
+        }
+        return new LogLine(time, channel ?? LogTags.App, Classify(message), message);
     }
 
     protected override void Dispose(bool disposing)
@@ -348,6 +416,7 @@ public sealed partial class LogsViewModel : PageViewModelBase
         _navigation.Navigated -= _navigatedHandler;
         _tunnel.LogLineAppended -= OnLogLineAppended;
         _tunnel.LogCleared -= OnLogCleared;
+        _tun.StateChanged -= OnTunStateChanged;
         try { _flushTimer.Stop(); } catch { }
         Volatile.Write(ref _flushTimerRunning, 0);
         try { _filterDebounce?.Stop(); } catch { }

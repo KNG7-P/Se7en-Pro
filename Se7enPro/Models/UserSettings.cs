@@ -138,7 +138,7 @@ public sealed class UserSettings
     public string VeepRegion { get; set; } = "auto";
 
     [JsonPropertyName("aetherIdentityAcquisitionMethod")]
-    public string AetherIdentityAcquisitionMethod { get; set; } = "lantern";
+    public string AetherIdentityAcquisitionMethod { get; set; } = "default";
 
     [JsonPropertyName("aetherProtocol")]
     public string AetherProtocol { get; set; } = "masque";
@@ -190,6 +190,21 @@ public sealed class UserSettings
 
     [JsonPropertyName("aetherManualPeer")]
     public string AetherManualPeer { get; set; } = "";
+
+    public string GetAetherPeer(Se7enPro.Services.ConnectionMethod method)
+    {
+
+        if (string.IsNullOrWhiteSpace(AetherEndpointWireguard) && string.IsNullOrWhiteSpace(AetherEndpointWarp)
+            && string.IsNullOrWhiteSpace(AetherEndpointMasque) && string.IsNullOrWhiteSpace(AetherEndpointMim))
+            return AetherManualPeer ?? "";
+        return (method switch
+        {
+            Se7enPro.Services.ConnectionMethod.WireGuard => AetherEndpointWireguard,
+            Se7enPro.Services.ConnectionMethod.WarpOnWarp => AetherEndpointWarp,
+            Se7enPro.Services.ConnectionMethod.MasqueInMasque => AetherEndpointMim,
+            _ => AetherEndpointMasque
+        }) ?? "";
+    }
 
     [JsonPropertyName("aetherGoolMode")]
     public string AetherGoolMode { get; set; } = "masque";
@@ -260,6 +275,9 @@ public sealed class UserSettings
     [JsonPropertyName("aetherTorRelays")]
     public bool AetherTorRelays { get; set; } = false;
 
+    [JsonPropertyName("aetherGoolFragment")]
+    public bool? AetherGoolFragment { get; set; }
+
     [JsonPropertyName("aetherFragmentWireguard")]
     public bool AetherFragmentWireguard { get; set; } = false;
 
@@ -323,6 +341,22 @@ public sealed class UserSettings
     [JsonPropertyName("chainedLanternOuterTransport")]
     public string ChainedLanternOuterTransport { get; set; } = "auto";
 
+    [JsonPropertyName("chainedVpnGateOuterTransport")]
+    public string ChainedVpnGateOuterTransport { get; set; } = "auto";
+
+    [JsonPropertyName("chainedProtonOuterTransport")]
+    public string ChainedProtonOuterTransport { get; set; } = "auto";
+
+    internal string VpnGateTransport() => NormalizeOuter(ChainedVpnGateOuterTransport);
+    internal string ProtonTransport() => NormalizeOuter(ChainedProtonOuterTransport);
+    private static string NormalizeOuter(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        "wireguard" or "wg" => "wireguard",
+        "masque" => "masque",
+        "warp_on_warp" or "wow" => "warp_on_warp",
+        _ => "auto"
+    };
+
     [JsonPropertyName("chainedVeepOuterTransport")]
     public string ChainedVeepOuterTransport { get; set; } = "auto";
 
@@ -331,6 +365,9 @@ public sealed class UserSettings
 
     [JsonPropertyName("aetherEch")]
     public bool AetherEch { get; set; }
+
+    [JsonPropertyName("aetherMasqueOpener")]
+    public string AetherMasqueOpener { get; set; } = "auto";
 
     [JsonPropertyName("aetherMasqueTransport")]
     public string AetherMasqueTransport
@@ -562,9 +599,6 @@ public sealed class UserSettings
     [JsonPropertyName("aetherMtuMim")]
     public int AetherMtuMim { get; set; } = 1280;
 
-    [JsonPropertyName("aetherMtuAutoLadder")]
-    public bool AetherMtuAutoLadder { get; set; } = true;
-
     [JsonPropertyName("aetherGoolPeer")]
     public string AetherGoolPeer { get; set; } = "";
 
@@ -597,6 +631,33 @@ public sealed class UserSettings
                 break;
             default:
                 AetherMtuMasque = value;
+                break;
+        }
+    }
+
+    public void ApplyAetherMode(Se7enPro.Services.ConnectionMethod method, string mode)
+    {
+        var (scan, noise) = mode switch
+        {
+            "fast" => ("turbo", method is Se7enPro.Services.ConnectionMethod.Masque
+                or Se7enPro.Services.ConnectionMethod.MasqueInMasque ? "firewall" : "balanced"),
+            "balanced" => ("balanced", "balanced"),
+            "resilient" => ("ironclad", "aggressive"),
+            _ => throw new System.ArgumentOutOfRangeException(nameof(mode))
+        };
+        switch (method)
+        {
+            case Se7enPro.Services.ConnectionMethod.Masque:
+                (AetherScanModeMasque, AetherNoizeMasque) = (scan, noise);
+                break;
+            case Se7enPro.Services.ConnectionMethod.MasqueInMasque:
+                (AetherScanModeMim, AetherNoizeMim) = (scan, noise);
+                break;
+            case Se7enPro.Services.ConnectionMethod.WireGuard:
+                (AetherScanModeWireguard, AetherNoizeWireguard) = (scan, noise);
+                break;
+            case Se7enPro.Services.ConnectionMethod.WarpOnWarp:
+                (AetherScanModeWarp, AetherNoizeWarp) = (scan, noise);
                 break;
         }
     }
@@ -675,6 +736,9 @@ public sealed class V2RayConfigEntry
     [JsonPropertyName("alpn")]
     public string? Alpn { get; set; }
 
+    [JsonPropertyName("xhttpMode")]
+    public string? XHttpMode { get; set; }
+
     [JsonPropertyName("allowInsecure")]
     public bool AllowInsecure { get; set; }
 
@@ -704,6 +768,7 @@ public sealed class V2RayConfigEntry
         Password = Password,
         Fingerprint = Fingerprint,
         Alpn = Alpn,
+        XHttpMode = XHttpMode,
         AllowInsecure = AllowInsecure,
         Encryption = Encryption,
         IsActive = IsActive,

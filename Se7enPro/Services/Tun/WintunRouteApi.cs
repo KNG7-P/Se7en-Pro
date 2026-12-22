@@ -427,7 +427,7 @@ internal static class WintunRouteApi
 
     public sealed record ActiveTcpConn(IPAddress RemoteIp, int Pid, MibTcpRowOwnerPid Raw);
 
-        public static List<ActiveTcpConn> GetActiveTcpConnections()
+        public static List<ActiveTcpConn> GetActiveTcpConnections(bool listeners = false)
     {
         var list = new List<ActiveTcpConn>();
         int bufferSize = 0;
@@ -464,7 +464,7 @@ internal static class WintunRouteApi
                 {
                     IntPtr rowPtr = IntPtr.Add(pTable, sizeof(int) + (i * rowSize));
                     var row = Marshal.PtrToStructure<MibTcpRowOwnerPid>(rowPtr);
-                    if (row.RemoteAddr != 0 && row.OwningPid > 4)
+                    if (row.OwningPid > 4 && (listeners ? row.State == 2 : row.RemoteAddr != 0))
                     {
                         
                         var ip = new IPAddress(BitConverter.GetBytes(row.RemoteAddr));

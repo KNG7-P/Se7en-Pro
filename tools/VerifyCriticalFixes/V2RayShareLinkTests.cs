@@ -10,6 +10,34 @@ internal static class V2RayShareLinkTests
     {
         Program.Section("V2Ray share links — protocol round trips");
 
+        Program.Check(!SocksProbe.ProbeDue(44999, 44999, 44999, 0) &&
+                      SocksProbe.ProbeDue(45000, 45000, 45000, 0), "idle probe after 45 seconds without inbound traffic");
+        Program.Check(SocksProbe.ProbeDue(0, 180000, 180000, 0), "probe despite continuous inbound traffic");
+        Program.Check(!SocksProbe.ProbeDue(0, 10000, 3999, 2) &&
+                      SocksProbe.ProbeDue(0, 10000, 4000, 2), "retry failure after four seconds despite traffic");
+        Program.Check(SocksProbe.IsNoContent("HTTP/1.1 204 No Content") &&
+                      !SocksProbe.IsNoContent("HTTP/1.1 200 OK") &&
+                      !SocksProbe.IsNoContent("HTTP/1.1 302 Found") &&
+                      !SocksProbe.IsNoContent("HTTP/1.1 2040"), "reject captive portals and malformed status codes");
+
+        foreach (var scheme in new[] { "tuic", "hysteria2", "vless", "trojan" })
+        {
+            var user = "11111111-2222-3333-4444-555555555555";
+            if (scheme == "tuic") user += ":a%3Ab%40c%23";
+            var link = $"{scheme}://{user}@example.org:443?security=tls&alpn=h2%2Chttp%2F1.1&type=grpc&path=&serviceName=demo";
+            var original = V2RayLinkParser.ParseSingleLink(link)!;
+            var parsed = V2RayLinkParser.ParseSingleLink(V2RayLinkParser.ToShareLink(original))!;
+            Program.Check(parsed.Alpn == "h2,http/1.1", $"{scheme} preserves ALPN");
+            if (scheme == "tuic")
+                Program.Check(parsed.Password == "a:b@c#", "TUIC preserves escaped password");
+            if (scheme is "vless" or "trojan")
+                Program.Check(parsed.Path == "demo", $"{scheme} gRPC prefers serviceName over empty path");
+        }
+        var xhttp = V2RayLinkParser.ParseSingleLink(
+            "vless://11111111-2222-3333-4444-555555555555@example.org:443?type=xhttp&mode=packet-up")!;
+        Program.Check(V2RayLinkParser.ParseSingleLink(V2RayLinkParser.ToShareLink(xhttp))?.XHttpMode == "packet-up",
+            "XHTTP preserves explicit transfer mode");
+
         RoundTrip(new V2RayConfigEntry
         {
             Name = "Reality / تست",

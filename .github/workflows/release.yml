@@ -176,6 +176,19 @@ jobs:
           $lines = $assets | Sort-Object Name | ForEach-Object {
             "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
           }
+          # Different runtime and architecture variants have distinct managed binaries.
+          $dllHashes = foreach ($zip in ($assets | Where-Object Extension -eq '.zip')) {
+            $archive = [IO.Compression.ZipFile]::OpenRead($zip.FullName)
+            try {
+              $dll = @($archive.Entries | Where-Object Name -eq 'Se7enPro.dll')
+              if ($dll.Count -ne 1) { throw "Expected one Se7enPro.dll in $($zip.Name)" }
+              $stream = $dll[0].Open()
+              try {
+                "$((Get-FileHash -InputStream $stream -Algorithm SHA256).Hash.ToLower())  $($zip.Name)/$($dll[0].FullName)"
+              } finally { $stream.Dispose() }
+            } finally { $archive.Dispose() }
+          }
+          $dllHashes | Out-File 'dist/Portable-DLL-SHA256.txt' -Encoding ascii
           $lines | Out-File 'dist/SHA256SUMS.txt' -Encoding ascii
           $lines | ForEach-Object { Write-Host $_ }
 

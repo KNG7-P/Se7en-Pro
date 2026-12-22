@@ -210,14 +210,29 @@ public partial class AddFoxyAccountDialog : Window
         SetTransportConnectingState(true, kind);
         try
         {
-            var session = await _accountService.AcquireLoginTransportAsync(
-                kind,
-                msg => Dispatcher.BeginInvoke(() =>
-                {
-                    if (!attemptCt.IsCancellationRequested)
-                        TransportStatusDetail.Text = msg;
-                }),
-                attemptCt);
+
+            string? pending = null;
+            var progress = new System.Windows.Threading.DispatcherTimer(
+                System.Windows.Threading.DispatcherPriority.Background, Dispatcher)
+            {
+                Interval = TimeSpan.FromMilliseconds(150)
+            };
+            progress.Tick += (_, _) =>
+            {
+                if (!attemptCt.IsCancellationRequested && Interlocked.Exchange(ref pending, null) is { } text)
+                    TransportStatusDetail.Text = text;
+            };
+            FoxyLoginTransportSession session;
+            progress.Start();
+            try
+            {
+                session = await Task.Run(() => _accountService.AcquireLoginTransportAsync(
+                    kind, msg => Interlocked.Exchange(ref pending, msg), attemptCt), attemptCt);
+            }
+            finally
+            {
+                progress.Stop();
+            }
 
             if (attemptCt.IsCancellationRequested)
             {
@@ -229,8 +244,7 @@ public partial class AddFoxyAccountDialog : Window
             _accountService.SetTemporaryLoginProxy(session.SocksProxyEndpoint);
 
             SetTransportConnectedState(session);
-            await Task.Delay(550, attemptCt);
-
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
             if (!attemptCt.IsCancellationRequested)
             {
                 SetBusy(false, "");
@@ -251,6 +265,7 @@ public partial class AddFoxyAccountDialog : Window
         }
         finally
         {
+            TransportConnectingRing.IsIndeterminate = false;
             TransportComboBox.IsEnabled = true;
         }
     }
@@ -263,6 +278,7 @@ public partial class AddFoxyAccountDialog : Window
 
         TransportStatusCard.Background = new SolidColorBrush(Color.FromArgb(0x15, 0x0E, 0xA5, 0xE9));
         TransportStatusCard.BorderBrush = new SolidColorBrush(Color.FromArgb(0x45, 0x0E, 0xA5, 0xE9));
+        TransportConnectingRing.IsIndeterminate = true;
         TransportConnectingRing.Visibility = Visibility.Visible;
         TransportConnectedBadge.Visibility = Visibility.Collapsed;
         TransportStatusTitle.Text = string.Format(Loc.T("foxyConnectingTo", "Connecting to {0}..."), FormatKindName(kind));
@@ -362,7 +378,8 @@ public partial class AddFoxyAccountDialog : Window
             FxaLoginResult result;
             try
             {
-                result = await _accountService.StartLoginAsync(email, password, _cts.Token, PromptCaptchaAsync);
+                result = await Task.Run(() => _accountService.StartLoginAsync(
+                    email, password, _cts.Token, PromptCaptchaAsync), _cts.Token);
             }
             catch (OperationCanceledException)
             {
@@ -411,7 +428,10 @@ public partial class AddFoxyAccountDialog : Window
         FxaLoginResult verified;
         try
         {
-            verified = await _accountService.SubmitVerificationCodeAsync(_email, _sessionToken, code, _cts.Token, PromptCaptchaAsync);
+            var emailForCode = _email;
+            var session = _sessionToken;
+            verified = await Task.Run(() => _accountService.SubmitVerificationCodeAsync(
+                emailForCode, session, code, _cts.Token, PromptCaptchaAsync), _cts.Token);
         }
         catch (OperationCanceledException)
         {
@@ -529,7 +549,8 @@ public partial class AddFoxyAccountDialog : Window
     private void SetBusy(bool busy, string text)
     {
         _busy = busy;
-        BusyIndicator.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        BusyIndicator.IsIndeterminate = busy && _step != WizardStep.Protocol;
+        BusyIndicator.Visibility = BusyIndicator.IsIndeterminate ? Visibility.Visible : Visibility.Collapsed;
         BusyText.Text = text;
         PrimaryButton.IsEnabled = !busy;
         BrowserSignInButton.IsEnabled = !busy;

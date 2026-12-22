@@ -280,7 +280,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         _aetherTlsVerify = s.AetherTlsVerify;
         _aetherTor = s.AetherTor;
         _aetherTorRelays = s.AetherTorRelays;
-        _aetherExitLocSecs = s.AetherExitLocSecs > 0 ? s.AetherExitLocSecs.ToString() : "";
         _aetherFragmentWireguard = s.AetherFragmentWireguard;
         _aetherTlsCiphers = s.AetherTlsCiphers;
         _aetherTlsGroups = s.AetherTlsGroups;
@@ -295,6 +294,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         _aetherDisableGrease = s.AetherDisableGrease;
         _aetherEchDomain = s.AetherEchDomain;
         _aetherEchDns = s.AetherEchDns;
+        _aetherMasqueOpener = AetherExtras.NormalizeOpener(s.AetherMasqueOpener);
         _aetherMasqueTransport = AetherEngine.NormalizeTransport(s.AetherMasqueTransport);
         
         _selectedTorExitCountry = string.IsNullOrWhiteSpace(s.TorExitCountry)
@@ -307,21 +307,29 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         _selectedChainedFoxyOuterTransport = NormalizeChainedOuter(s.ChainedFoxyOuterTransport);
         _selectedChainedLanternOuterTransport = NormalizeChainedOuter(s.ChainedLanternOuterTransport);
         _selectedChainedVeepOuterTransport = NormalizeChainedOuter(s.ChainedVeepOuterTransport);
+        _selectedChainedProtonOuterTransport = s.ProtonTransport();
+        _selectedChainedVpnGateOuterTransport = NormalizeChainedOuter(s.ChainedVpnGateOuterTransport);
         _selectedChainedSubMode = ConnectionMethodExtensions.ParseConnectionMethod(s.ConnectionMethod) switch
         {
             ConnectionMethod.V2Ray => "v2ray",
             ConnectionMethod.PsiphonOverV2Ray => "psiphon_v2ray",
             ConnectionMethod.TorOverWarp => "tor_warp",
             ConnectionMethod.TorOverV2Ray => "tor_v2ray",
+            ConnectionMethod.TorOverLantern => "tor_lantern",
             ConnectionMethod.WarpOverV2Ray => "warp_v2ray",
             ConnectionMethod.FoxyOverWarp => "foxy_warp",
             ConnectionMethod.FoxyOverV2Ray => "foxy_v2ray",
             ConnectionMethod.PsiphonOverWarp => "psiphon_warp",
             ConnectionMethod.PsiphonOverFoxy => "psiphon_foxy",
+            ConnectionMethod.PsiphonOverTor => "psiphon_tor",
+            ConnectionMethod.VpnGateOverWarp => "vpngate_warp",
+            ConnectionMethod.VpnGateOverLantern => "vpngate_lantern",
+            ConnectionMethod.VpnGateOverFoxy => "vpngate_foxy",
+            ConnectionMethod.UsqueProton => "usque_proton",
             ConnectionMethod.PsiphonOverLantern => "psiphon_lantern",
             ConnectionMethod.LanternOverWarp => "lantern_warp",
             ConnectionMethod.VeepOverWarp => "veep_warp",
-            _ => s.ChainedSubMode is "psiphon_tor" or null or "" ? "psiphon_warp" : s.ChainedSubMode,
+            _ => s.ChainedSubMode is null or "" ? "psiphon_warp" : s.ChainedSubMode,
         };
         _selectedV2RayCore = s.V2RayCore == "sing_box" ? "sing_box" : "xray";
         _v2RayInboundPort = (s.V2RayInboundPort > 0 ? s.V2RayInboundPort : 10808).ToString();
@@ -423,6 +431,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     {
         Ui.Post(() =>
         {
+            if (e is not (ConnectionState.Disconnected or ConnectionState.Error)) _masqueSniScanCts?.Cancel();
             RefreshLanProxyEndpoints();
             OnPropertyChanged(nameof(DisplaySocksPort));
             OnPropertyChanged(nameof(DisplayHttpPort));
@@ -1043,11 +1052,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             _settingsService.Settings.AetherWiwInnerPeer = def.AetherWiwInnerPeer;
             _settingsService.Settings.AetherMimOuterPeer = def.AetherMimOuterPeer;
             _settingsService.Settings.AetherMimInnerPeer = def.AetherMimInnerPeer;
-            _settingsService.Settings.AetherExitLoc = def.AetherExitLoc;
-            _settingsService.Settings.AetherExitLocMasque = def.AetherExitLocMasque;
-            _settingsService.Settings.AetherExitLocMim = def.AetherExitLocMim;
-            _settingsService.Settings.AetherExitLocWireguard = def.AetherExitLocWireguard;
-            _settingsService.Settings.AetherExitLocWarp = def.AetherExitLocWarp;
             _settingsService.Settings.AetherCacheEdges = def.AetherCacheEdges;
             _settingsService.Settings.AetherScanMode = def.AetherScanMode;
             _settingsService.Settings.AetherScanModeMim = def.AetherScanModeMim;
@@ -1060,8 +1064,8 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             _settingsService.Settings.AetherTlsVerify = def.AetherTlsVerify;
             _settingsService.Settings.AetherTor = def.AetherTor;
             _settingsService.Settings.AetherTorRelays = def.AetherTorRelays;
-            _settingsService.Settings.AetherExitLocSecs = def.AetherExitLocSecs;
             _settingsService.Settings.AetherFragmentWireguard = def.AetherFragmentWireguard;
+            _settingsService.Settings.AetherGoolFragment = def.AetherGoolFragment;
             _settingsService.Settings.AetherTlsCiphers = def.AetherTlsCiphers;
             _settingsService.Settings.AetherTlsGroups = def.AetherTlsGroups;
             _settingsService.Settings.AetherTlsSigalgs = def.AetherTlsSigalgs;
@@ -1075,6 +1079,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             _settingsService.Settings.AetherEchDns = def.AetherEchDns;
             _settingsService.Settings.AetherFragmentSize = def.AetherFragmentSize;
             _settingsService.Settings.AetherFragmentDelay = def.AetherFragmentDelay;
+            _settingsService.Settings.AetherMasqueOpener = def.AetherMasqueOpener;
             _settingsService.Settings.AetherMasqueTransport = def.AetherMasqueTransport;
             _settingsService.Settings.AetherMasqueQuic = def.AetherMasqueQuic;
             _settingsService.Settings.AetherIdentityAcquisitionMethod = def.AetherIdentityAcquisitionMethod;
@@ -1093,6 +1098,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             KillSwitchEnabled = def.KillSwitchEnabled;
             AutoReconnect = def.AutoReconnect;
             UseCustomProxyPorts = def.UseCustomProxyPorts;
+            SelectedChainedProtonOuterTransport = def.ChainedProtonOuterTransport;
             LanAuthEnabled = def.LanAuthEnabled;
             SocksPort = FormatListenPort(def.LocalSocksProxyPort);
             HttpPort = FormatListenPort(def.LocalHttpProxyPort);
@@ -1108,10 +1114,10 @@ public sealed partial class SettingsViewModel : PageViewModelBase
                 AetherWiwInnerPeer = def.AetherWiwInnerPeer;
                 AetherMimOuterPeer = def.AetherMimOuterPeer;
                 AetherMimInnerPeer = def.AetherMimInnerPeer;
-                AetherExitLoc = def.AetherExitLoc;
                 AetherFragment = def.AetherFragment;
                 AetherFragmentSize = def.AetherFragmentSize;
                 AetherFragmentDelay = def.AetherFragmentDelay;
+                AetherMasqueOpener = def.AetherMasqueOpener;
                 AetherMasqueTransport = def.AetherMasqueTransport;
                 LoadAetherProtocolProfile(def.AetherProtocol);
             }
@@ -1152,6 +1158,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             SelectedChainedFoxyOuterTransport = NormalizeChainedOuter(def.ChainedFoxyOuterTransport);
             SelectedChainedLanternOuterTransport = NormalizeChainedOuter(def.ChainedLanternOuterTransport);
             SelectedChainedVeepOuterTransport = NormalizeChainedOuter(def.ChainedVeepOuterTransport);
+            SelectedChainedVpnGateOuterTransport = NormalizeChainedOuter(def.ChainedVpnGateOuterTransport);
             SelectedChainedSubMode = string.IsNullOrEmpty(def.ChainedSubMode) ? "psiphon_warp" : def.ChainedSubMode;
 
             SelectedV2RayCore = def.V2RayCore == "sing_box" ? "sing_box" : "xray";
@@ -1181,7 +1188,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
                 AetherTlsVerify = def.AetherTlsVerify;
                 AetherTor = def.AetherTor;
                 AetherTorRelays = def.AetherTorRelays;
-                AetherExitLocSecs = def.AetherExitLocSecs > 0 ? def.AetherExitLocSecs.ToString() : "";
                 AetherFragmentWireguard = def.AetherFragmentWireguard;
                 AetherTlsCiphers = def.AetherTlsCiphers;
                 AetherTlsGroups = def.AetherTlsGroups;
@@ -1805,6 +1811,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             AetherFragment = s.AetherFragment;
             AetherFragmentSize = s.AetherFragmentSize ?? "";
             AetherFragmentDelay = s.AetherFragmentDelay ?? "";
+            AetherMasqueOpener = AetherExtras.NormalizeOpener(s.AetherMasqueOpener);
             AetherMasqueTransport = AetherEngine.NormalizeTransport(s.AetherMasqueTransport);
         }
         finally
@@ -2310,6 +2317,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
     public void RaiseAetherProtocolVisibility()
     {
+        RefreshAetherControls();
         OnPropertyChanged(nameof(IsAetherMasqueSelected));
         OnPropertyChanged(nameof(IsAetherWireguardSelected));
         OnPropertyChanged(nameof(IsAetherWiwSelected));
@@ -2333,12 +2341,12 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         ConnectionMethodExtensions.ParseConnectionMethod(SelectedConnectionMethod);
 
     public bool IsStandalonePsiphon => CurrentMethod == ConnectionMethod.Psiphon;
-    public bool IsPsiphonMethod => CurrentMethod is ConnectionMethod.Psiphon or ConnectionMethod.PsiphonOverWarp or ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.PsiphonOverFoxy or ConnectionMethod.PsiphonOverLantern;
-    public bool IsAetherMethod => CurrentMethod.IsAether() || CurrentMethod is ConnectionMethod.PsiphonOverWarp or ConnectionMethod.TorOverWarp or ConnectionMethod.FoxyOverWarp or ConnectionMethod.LanternOverWarp or ConnectionMethod.VeepOverWarp or ConnectionMethod.WarpOverV2Ray;
+    public bool IsPsiphonMethod => CurrentMethod is ConnectionMethod.Psiphon or ConnectionMethod.PsiphonOverWarp or ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.PsiphonOverFoxy or ConnectionMethod.PsiphonOverLantern or ConnectionMethod.PsiphonOverTor;
+    public bool IsAetherMethod => CurrentMethod == ConnectionMethod.VpnGateOverWarp || CurrentMethod.IsAether() || CurrentMethod is ConnectionMethod.PsiphonOverWarp or ConnectionMethod.TorOverWarp or ConnectionMethod.FoxyOverWarp or ConnectionMethod.LanternOverWarp or ConnectionMethod.VeepOverWarp or ConnectionMethod.WarpOverV2Ray;
     public bool IsMasqueMethod =>
         CurrentMethod == ConnectionMethod.Masque ||
         (CurrentMethod is ConnectionMethod.PsiphonOverWarp or ConnectionMethod.TorOverWarp or ConnectionMethod.FoxyOverWarp or ConnectionMethod.LanternOverWarp or ConnectionMethod.VeepOverWarp && SelectedChainedOuterTransport is "auto" or "masque");
-    public bool IsTorMethod => CurrentMethod is ConnectionMethod.Tor or ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray;
+    public bool IsTorMethod => CurrentMethod is ConnectionMethod.PsiphonOverTor or ConnectionMethod.Tor or ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray or ConnectionMethod.TorOverLantern;
     public bool IsChainedMethod => CurrentMethod.IsChained();
     public bool SupportsCustomProxyPorts => true;
 
@@ -2403,55 +2411,100 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         RestartIfActive(ConnectionMethod.Masque);
     }
 
-    public bool IsAetherFastMode
+    private bool HasUpstream => AetherExtras.BuildUpstreamArgs(AetherUpstreamProxy).Count != 0;
+    private bool IsFixedH2 => HasUpstream || (IsAetherWiwSelected && AetherGoolMode == "masque_h2");
+    public bool ShowTransport => ShowsTlsExtras && !IsFixedH2;
+    public bool ShowForcedH2 => ShowsTlsExtras && IsFixedH2;
+    public bool UseAetherH3 => ShowTransport && AetherQuicEnabled;
+    public bool ShowMasqueFragment => ShowsMasqueOptions && CanUseFragment;
+    public bool ShowGoolFragment => IsAetherWiwSelected && !UseAetherH3;
+    public bool ShowMultiHopPeers => IsAetherWiwSelected && IsClassicGool;
+    public bool ShowManualPeer => !((ShowMultiHopPeers &&
+        (!string.IsNullOrWhiteSpace(AetherWiwOuterPeer) || !string.IsNullOrWhiteSpace(AetherWiwInnerPeer))) ||
+        (IsAetherMimSelected &&
+        (!string.IsNullOrWhiteSpace(AetherMimOuterPeer) || !string.IsNullOrWhiteSpace(AetherMimInnerPeer))));
+    public bool CanScanEdges => ShowManualPeer && string.IsNullOrWhiteSpace(AetherManualPeer);
+    public bool CanScanSni => SelectedAetherProtocol == "masque" && !HasUpstream;
+    public bool GoolFragmentEnabled
     {
-        get =>
-            string.Equals(AetherScanMode, "turbo", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(AetherNoize, ShowsMasqueOptions ? "firewall" : "balanced", StringComparison.OrdinalIgnoreCase)
-            && (!ShowsMasqueOptions || !AetherFragment);
+        get => IsClassicGool ? AetherFragmentWireguard :
+            _settingsService.Settings.AetherGoolFragment ?? (AetherFragment || AetherFragmentWireguard);
         set
         {
-            if (value && !IsAetherFastMode)
-                ApplyAetherPresetMode(fast: true);
+            if (_suppressAetherSideEffects) return;
+            if (IsClassicGool) { AetherFragmentWireguard = value; return; }
+            _settingsService.Settings.AetherGoolFragment = value;
+            _settingsService.Save();
+            RefreshAetherControls();
         }
+    }
+
+    public bool ShowFragmentDetails =>
+        (ShowMasqueFragment && AetherFragment) || (IsAetherWireguardSelected && AetherFragmentWireguard)
+        || (ShowGoolFragment && GoolFragmentEnabled);
+
+    private void RefreshAetherControls()
+    {
+        OnPropertyChanged(nameof(ShowTransport));
+        OnPropertyChanged(nameof(ShowForcedH2));
+        OnPropertyChanged(nameof(UseAetherH3));
+        OnPropertyChanged(nameof(CanUseFragment));
+        OnPropertyChanged(nameof(ShowMasqueFragment));
+        OnPropertyChanged(nameof(ShowGoolFragment));
+        OnPropertyChanged(nameof(GoolFragmentHelp));
+        OnPropertyChanged(nameof(GoolFragmentEnabled));
+        OnPropertyChanged(nameof(ShowFragmentDetails));
+        OnPropertyChanged(nameof(ShowMultiHopPeers));
+        OnPropertyChanged(nameof(ShowManualPeer));
+        OnPropertyChanged(nameof(CanScanEdges));
+        OnPropertyChanged(nameof(CanScanSni));
+        OnPropertyChanged(nameof(CanUseHandshakeVia));
+        OnPropertyChanged(nameof(HandshakeViaHint));
+        OnPropertyChanged(nameof(IsAetherResilientMode));
+        OnPropertyChanged(nameof(IsCustomTuning));
+        OnPropertyChanged(nameof(NoiseAuto));
+        OnPropertyChanged(nameof(NoiseNormal));
+        OnPropertyChanged(nameof(NoiseStrong));
+        OnPropertyChanged(nameof(IsManualNoise));
+        if (!CanScanSni)
+        {
+            _masqueSniScanCts?.Cancel();
+            AetherMasqueSniStatus = "";
+        }
+    }
+
+    public bool IsAetherFastMode
+    {
+        get => AetherScanMode == "turbo" && AetherNoize == (ShowsMasqueOptions ? "firewall" : "balanced");
+        set { if (value && !IsAetherFastMode) SelectAetherPresetMode("fast"); }
     }
 
     public bool IsAetherBalancedMode
     {
-        get =>
-            string.Equals(AetherScanMode, "balanced", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(AetherNoize, "balanced", StringComparison.OrdinalIgnoreCase)
-            && (!ShowsMasqueOptions || AetherFragment);
-        set
-        {
-            if (value && !IsAetherBalancedMode)
-                ApplyAetherPresetMode(fast: false);
-        }
+        get => AetherScanMode == "balanced" && AetherNoize == "balanced";
+        set { if (value && !IsAetherBalancedMode) SelectAetherPresetMode("balanced"); }
     }
 
-    [RelayCommand]
-    private void SelectAetherPresetMode(string? mode) =>
-        ApplyAetherPresetMode(!string.Equals(mode, "balanced", StringComparison.OrdinalIgnoreCase));
-
-    private void ApplyAetherPresetMode(bool fast)
+    public bool IsAetherResilientMode
     {
-        var s = _settingsService.Settings;
-        s.ApplyAetherPreset(fast);
+        get => AetherScanMode == "ironclad" && AetherNoize == "aggressive";
+        set { if (value && !IsAetherResilientMode) SelectAetherPresetMode("resilient"); }
+    }
 
-        _suppressAetherSideEffects = true;
-        try
-        {
-            AetherFragment = s.AetherFragment;
-        }
-        finally
-        {
-            _suppressAetherSideEffects = false;
-        }
+    public bool NoiseAuto { get => AetherNoize == "default"; set { if (value) AetherNoize = "default"; } }
+    public bool NoiseNormal { get => AetherNoize == "balanced"; set { if (value) AetherNoize = "balanced"; } }
+    public bool NoiseStrong { get => AetherNoize == "aggressive"; set { if (value) AetherNoize = "aggressive"; } }
+    public bool IsManualNoise => !NoiseAuto && !NoiseNormal && !NoiseStrong;
+    public bool IsCustomTuning => !IsAetherFastMode && !IsAetherBalancedMode && !IsAetherResilientMode;
 
+    [RelayCommand]
+    private void SelectAetherPresetMode(string? mode)
+    {
+        if (_suppressAetherSideEffects || !CanScanEdges || mode is not ("fast" or "balanced" or "resilient")) return;
+        _settingsService.Settings.ApplyAetherMode(SelectedAetherMethod, mode);
         LoadAetherProtocolProfile(SelectedAetherProtocol);
         _settingsService.Save();
         RaiseAetherProtocolVisibility();
-        RestartIfActive(ConnectionMethod.Masque);
     }
 
     public bool IsAetherMasqueSelected => SelectedAetherProtocol is "masque" or "mim" or "masque_in_masque" || (IsAetherWiwSelected && !IsClassicGool);
@@ -2489,55 +2542,49 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
     private void LoadAetherProtocolProfile(string proto)
     {
+        var previous = _suppressAetherSideEffects;
         _suppressAetherSideEffects = true;
         try
         {
             var s = _settingsService.Settings;
+            AetherManualPeer = s.GetAetherPeer(MethodForAetherProtocol(proto));
             switch (proto)
             {
                 case "wireguard":
                     AetherScanMode = NormalizeAetherScan(!string.IsNullOrWhiteSpace(s.AetherScanModeWireguard) ? s.AetherScanModeWireguard : s.AetherScanMode);
                     AetherNoize = NormalizeAetherNoize(!string.IsNullOrWhiteSpace(s.AetherNoizeWireguard) ? s.AetherNoizeWireguard : s.AetherNoize);
                     AetherIpVersion = NormalizeAetherIp(!string.IsNullOrWhiteSpace(s.AetherIpVersionWireguard) ? s.AetherIpVersionWireguard : s.AetherIpVersion);
-                    AetherManualPeer = s.AetherEndpointWireguard ?? "";
-                    AetherExitLoc = !string.IsNullOrWhiteSpace(s.AetherExitLocWireguard) ? s.AetherExitLocWireguard : s.AetherExitLoc;
                     break;
                 case "warp":
                     AetherScanMode = NormalizeAetherScan(!string.IsNullOrWhiteSpace(s.AetherScanModeWarp) ? s.AetherScanModeWarp : s.AetherScanMode);
                     AetherNoize = NormalizeAetherNoize(!string.IsNullOrWhiteSpace(s.AetherNoizeWarp) ? s.AetherNoizeWarp : s.AetherNoize);
                     AetherIpVersion = NormalizeAetherIp(!string.IsNullOrWhiteSpace(s.AetherIpVersionWarp) ? s.AetherIpVersionWarp : s.AetherIpVersion);
-                    AetherManualPeer = s.AetherEndpointWarp ?? "";
-                    AetherExitLoc = !string.IsNullOrWhiteSpace(s.AetherExitLocWarp) ? s.AetherExitLocWarp : s.AetherExitLoc;
                     break;
                 case "mim" or "masque_in_masque":
                     AetherScanMode = NormalizeAetherScan(!string.IsNullOrWhiteSpace(s.AetherScanModeMim) ? s.AetherScanModeMim : s.AetherScanMode);
                     AetherNoize = NormalizeAetherNoize(!string.IsNullOrWhiteSpace(s.AetherNoizeMim) ? s.AetherNoizeMim : s.AetherNoize);
                     AetherIpVersion = NormalizeAetherIp(!string.IsNullOrWhiteSpace(s.AetherIpVersionMim) ? s.AetherIpVersionMim : s.AetherIpVersion);
-                    AetherManualPeer = s.AetherEndpointMim ?? "";
-                    AetherExitLoc = !string.IsNullOrWhiteSpace(s.AetherExitLocMim) ? s.AetherExitLocMim : s.AetherExitLoc;
                     break;
                 default: 
                     AetherScanMode = NormalizeAetherScan(!string.IsNullOrWhiteSpace(s.AetherScanModeMasque) ? s.AetherScanModeMasque : s.AetherScanMode);
                     AetherNoize = NormalizeAetherNoize(!string.IsNullOrWhiteSpace(s.AetherNoizeMasque) ? s.AetherNoizeMasque : s.AetherNoize);
                     AetherIpVersion = NormalizeAetherIp(!string.IsNullOrWhiteSpace(s.AetherIpVersionMasque) ? s.AetherIpVersionMasque : s.AetherIpVersion);
-                    AetherManualPeer = s.AetherEndpointMasque ?? "";
-                    AetherExitLoc = !string.IsNullOrWhiteSpace(s.AetherExitLocMasque) ? s.AetherExitLocMasque : s.AetherExitLoc;
                     break;
             }
 
             AetherMtu = s.GetAetherMtu(MethodForAetherProtocol(proto)).ToString();
             AetherMtuStatus = "";
-            OnPropertyChanged(nameof(HasAetherExitLoc));
         }
         finally
         {
-            _suppressAetherSideEffects = false;
+            _suppressAetherSideEffects = previous;
         }
     }
 
     [ObservableProperty] private string _aetherManualPeer = "";
     partial void OnAetherManualPeerChanged(string value)
     {
+        RefreshAetherControls();
         if (_suppressAetherSideEffects) return;
         var peer = value?.Trim() ?? "";
         var s = _settingsService.Settings;
@@ -2548,7 +2595,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             case "mim" or "masque_in_masque": s.AetherEndpointMim = peer; break;
             default: s.AetherEndpointMasque = peer; break;
         }
-        s.AetherManualPeer = peer;
+        s.AetherManualPeer = "";
         _settingsService.Save();
         RestartIfActive(ConnectionMethod.Masque);
     }
@@ -2556,6 +2603,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     [ObservableProperty] private string _aetherWiwOuterPeer = "";
     partial void OnAetherWiwOuterPeerChanged(string value)
     {
+        RefreshAetherControls();
         if (_suppressAetherSideEffects) return;
         _settingsService.Settings.AetherWiwOuterPeer = value?.Trim() ?? "";
         _settingsService.Save();
@@ -2565,6 +2613,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     [ObservableProperty] private string _aetherWiwInnerPeer = "";
     partial void OnAetherWiwInnerPeerChanged(string value)
     {
+        RefreshAetherControls();
         if (_suppressAetherSideEffects) return;
         _settingsService.Settings.AetherWiwInnerPeer = value?.Trim() ?? "";
         _settingsService.Save();
@@ -2574,6 +2623,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     [ObservableProperty] private string _aetherMimOuterPeer = "";
     partial void OnAetherMimOuterPeerChanged(string value)
     {
+        RefreshAetherControls();
         if (_suppressAetherSideEffects) return;
         _settingsService.Settings.AetherMimOuterPeer = value?.Trim() ?? "";
         _settingsService.Save();
@@ -2583,27 +2633,9 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     [ObservableProperty] private string _aetherMimInnerPeer = "";
     partial void OnAetherMimInnerPeerChanged(string value)
     {
+        RefreshAetherControls();
         if (_suppressAetherSideEffects) return;
         _settingsService.Settings.AetherMimInnerPeer = value?.Trim() ?? "";
-        _settingsService.Save();
-        RestartIfActive(ConnectionMethod.Masque);
-    }
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasAetherExitLoc))]
-    private string _aetherExitLoc = "";
-    partial void OnAetherExitLocChanged(string value)
-    {
-        if (_suppressAetherSideEffects) return;
-        var loc = value?.Trim() ?? "";
-        var s = _settingsService.Settings;
-        switch (SelectedAetherProtocol)
-        {
-            case "wireguard": s.AetherExitLocWireguard = loc; break;
-            case "warp": s.AetherExitLocWarp = loc; break;
-            case "mim" or "masque_in_masque": s.AetherExitLocMim = loc; break;
-            default: s.AetherExitLocMasque = loc; break;
-        }
         _settingsService.Save();
         RestartIfActive(ConnectionMethod.Masque);
     }
@@ -2623,6 +2655,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     private string _aetherScanMode = "turbo";
     partial void OnAetherScanModeChanged(string value)
     {
+        RefreshAetherControls();
         if (_suppressAetherSideEffects) return;
         var norm = NormalizeAetherScan(value);
         var s = _settingsService.Settings;
@@ -2640,6 +2673,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
     public ObservableCollection<SettingOptionItem> AetherNoizeModes { get; } = new()
     {
+        new("default", "Automatic"),
         new("off", "Disabled"),
         new("light", "Light (Low CPU)"),
         new("firewall", "Firewall (Stateful DPI Bypass)"),
@@ -2654,6 +2688,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     private string _aetherNoize = "balanced";
     partial void OnAetherNoizeChanged(string value)
     {
+        RefreshAetherControls();
         if (_suppressAetherSideEffects) return;
         var norm = NormalizeAetherNoize(value);
         var s = _settingsService.Settings;
@@ -2679,6 +2714,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     [ObservableProperty] private string _aetherIpVersion = "4";
     partial void OnAetherIpVersionChanged(string value)
     {
+        RefreshAetherControls();
         if (_suppressAetherSideEffects) return;
         var norm = NormalizeAetherIp(value);
         var s = _settingsService.Settings;
@@ -2738,7 +2774,9 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         AetherMtuStatus = "";
         try
         {
-            var overhead = MethodForAetherProtocol(SelectedAetherProtocol) switch
+            var protocol = SelectedAetherProtocol;
+            var initialMtu = AetherMtu;
+            var overhead = MethodForAetherProtocol(protocol) switch
             {
                 ConnectionMethod.WireGuard => 60,
                 ConnectionMethod.WarpOnWarp => 280,
@@ -2746,6 +2784,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
                 _ => 196,
             };
             var best = await MtuProbe.FindBestTunnelMtuAsync(overhead, 576, 1380);
+            if (SelectedAetherProtocol != protocol || AetherMtu != initialMtu) return;
             if (best is int mtu) AetherMtu = mtu.ToString();
             else AetherMtuStatus = Loc.Of("No reply — ICMP may be blocked. Enter the MTU manually.");
         }
@@ -2770,9 +2809,26 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         new("h3", "HTTP/3 (QUIC)"),
     };
 
+    public ObservableCollection<SettingOptionItem> AetherMasqueOpeners { get; } = new()
+    {
+        new("auto", "Auto"),
+        new("stun", "STUN"),
+        new("quic-v2", "QUIC v2"),
+        new("off", "Off"),
+    };
+
+    [ObservableProperty] private string _aetherMasqueOpener = "auto";
+    partial void OnAetherMasqueOpenerChanged(string value)
+    {
+        if (_suppressAetherSideEffects || string.IsNullOrWhiteSpace(value)) return;
+        _settingsService.Settings.AetherMasqueOpener = AetherExtras.NormalizeOpener(value);
+        _settingsService.Save();
+    }
+
     [ObservableProperty] private string _aetherMasqueTransport = "h2";
     partial void OnAetherMasqueTransportChanged(string value)
     {
+        RefreshAetherControls();
         OnPropertyChanged(nameof(AetherQuicEnabled));
         OnPropertyChanged(nameof(CanUseFragment));
         OnPropertyChanged(nameof(FragmentHint));
@@ -2799,7 +2855,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         }
     }
 
-        public bool CanUseFragment => !AetherQuicEnabled;
+    public bool CanUseFragment => ShowsTlsExtras && !UseAetherH3;
 
     public string FragmentHint => CanUseFragment
         ? Loc.Of("Split ClientHello to bypass SNI filters")
@@ -2811,6 +2867,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     private bool _aetherFragment;
     partial void OnAetherFragmentChanged(bool value)
     {
+        RefreshAetherControls();
         if (_suppressAetherSideEffects) return;
         _settingsService.Settings.AetherFragment = value;
         _settingsService.Save();
@@ -2819,7 +2876,9 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
     public ObservableCollection<SettingOptionItem> AetherIdentityAcquisitionMethods { get; } = new()
     {
-        new("default", "Default (Relays / Direct / SHARD)"),
+        new("default", "Automatic"),
+        new("direct", "Direct"),
+        new("ech", "ECH"),
         new("lantern", "Lantern"),
         new("veep", "Veep"),
         new("v2ray", "V2Ray"),
@@ -2828,12 +2887,12 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     };
 
     [ObservableProperty]
-    private string _aetherIdentityAcquisitionMethod = "lantern";
+    private string _aetherIdentityAcquisitionMethod = "default";
 
     private static string NormalizeIdentityAcquisitionMethod(string? value)
     {
         var normalized = (value ?? "").Trim().ToLowerInvariant();
-        return normalized is "default" or "lantern" or "veep" or "v2ray" or "shard" or "foxy"
+        return normalized is "default" or "direct" or "ech" or "lantern" or "veep" or "v2ray" or "shard" or "foxy"
             ? normalized
             : "default";
     }
@@ -3071,7 +3130,8 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
     public ObservableCollection<SettingOptionItem> AetherGoolModes { get; } = new()
     {
-        new("masque", "WireGuard over MASQUE (foreign exit)"),
+        new("masque", "WireGuard over MASQUE"),
+        new("masque_h2", "WireGuard over MASQUE (HTTP/2)"),
         new("classic", "Classic WARP-in-WARP"),
     };
 
@@ -3088,6 +3148,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
     partial void OnAetherGoolModeChanged(string value)
     {
+        RefreshAetherControls();
         if (_suppressAetherSideEffects) return;
         var normalized = string.Equals(value, "classic", StringComparison.OrdinalIgnoreCase) ? "classic" : string.Equals(value, "masque_h2", StringComparison.OrdinalIgnoreCase) ? "masque_h2" : "masque";
         _settingsService.Settings.AetherGoolMode = normalized;
@@ -3104,12 +3165,12 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
     public ObservableCollection<SettingOptionItem> AetherGoolNat64Options { get; } = new()
     {
-        new("", "Auto (NL, GB, FI, US)"),
+        new("off", "Off"),
+        new("auto", "Auto (NL, GB, FI, US)"),
         new("NL", "Netherlands (NL)"),
         new("GB", "United Kingdom (GB)"),
         new("FI", "Finland (FI)"),
         new("US", "United States (US)"),
-        new("off", "Off (Direct)"),
     };
 
     public bool CanUseGoolNat64 => IsAetherWiwSelected && !IsClassicGool;
@@ -3134,13 +3195,13 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     private static string NormalizeGoolNat64(string? raw)
     {
         var v = (raw ?? "").Trim();
-        if (v.Length == 0) return "";
-        if (string.Equals(v, "off", StringComparison.OrdinalIgnoreCase)) return "off";
+        if (v.Length == 0 || v.Equals("off", StringComparison.OrdinalIgnoreCase)) return "off";
+        if (v.Equals("auto", StringComparison.OrdinalIgnoreCase)) return "auto";
         var upper = v.ToUpperInvariant();
         return upper is "NL" or "GB" or "FI" or "US" ? upper : v;
     }
 
-    public bool CanUseHandshakeVia => IsAetherMasqueSelected && AetherQuicEnabled;
+    public bool CanUseHandshakeVia => UseAetherH3 && AetherIpVersion != "6";
 
     public string HandshakeViaHint => CanUseHandshakeVia
         ? Loc.Of("Handshake through a foreign relay/country (e.g. DE) then migrate QUIC to direct traffic at full speed. Country code uses Psiphon; or enter socks5:// / http://.")
@@ -3198,7 +3259,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
     public string GoolHint => IsClassicGool
         ? Loc.Of("WARP tunneled inside WARP (outer and inner hops configured below).")
-        : Loc.Of("WARP inside MASQUE (HTTP/2) for foreign IP without sanctions.");
+        : Loc.Of("WireGuard travels through MASQUE. Public NAT64 is optional in Advanced settings.");
 
     public bool CanEditWiwPeers => IsClassicGool;
 
@@ -3248,17 +3309,10 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         RestartIfActive(ConnectionMethod.WireGuard);
     }
 
-    [ObservableProperty] private string _aetherExitLocSecs = "";
-    partial void OnAetherExitLocSecsChanged(string value)
-    {
-        if (_suppressAetherSideEffects) return;
-        _settingsService.Settings.AetherExitLocSecs = int.TryParse(value, out var n) ? n : 0;
-        _settingsService.Save();
-    }
-
     [ObservableProperty] private bool _aetherFragmentWireguard;
     partial void OnAetherFragmentWireguardChanged(bool value)
     {
+        RefreshAetherControls();
         if (_suppressAetherSideEffects) return;
         _settingsService.Settings.AetherFragmentWireguard = value;
         _settingsService.Save();
@@ -3269,10 +3323,9 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     public string OptionalFlagsHint => Loc.Of(
         "Applied only when the bundled Aether build supports them; the connection log records what was sent.");
 
-    public bool HasAetherExitLoc => !string.IsNullOrWhiteSpace(AetherExitLoc);
-
     public string GoolLabel => Loc.Of("gool mode");
     public string GoolFragmentLabel => Loc.Of("Split ClientHello on gool");
+    public string GoolFragmentHelp => IsClassicGool ? Loc.T("aeApiFragment", "Applies to registration requests only.") : GoolFragmentHint;
     public string GoolFragmentHint => Loc.Of("Split handshake packets to bypass DPI on gool.");
 
     public string OptionalCapsTitle => Loc.Of("Additional capabilities");
@@ -3425,6 +3478,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     }
 
     private bool _suppressMasqueSniPresetSync;
+    private string SniProbePeer => IsAetherMimSelected && !ShowManualPeer ? AetherMimOuterPeer : AetherManualPeer;
     private CancellationTokenSource? _masqueSniScanCts;
 
     [ObservableProperty]
@@ -3480,7 +3534,9 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanEditSni))]
     private bool _isScanningAetherMasqueSni;
+    public bool CanEditSni => !IsScanningAetherMasqueSni;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasAetherMasqueSniStatus))]
@@ -3488,67 +3544,89 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
     public bool HasAetherMasqueSniStatus => AetherMasqueSniStatus.Length > 0;
 
-    [RelayCommand]
+    [ObservableProperty] private bool _testAllMasqueSnis;
+
+    public sealed record SniResult(string Name, long? Milliseconds, string Detail);
+    public ObservableCollection<SniResult> SniResults { get; } = new();
+
+    internal static string[] UploadCandidates(string input, bool all) =>
+        MasqueSniProbe.UploadCandidates(input, all);
+
+    private MasqueUploadProbe.Options CurrentUploadOptions() =>
+        new(SniProbePeer.Trim(), AetherIpVersion, UseAetherH3, AetherMasqueOpener, AetherNoize,
+            _settingsService.Settings.GetAetherMtu(ConnectionMethod.Masque), AetherFragment,
+            AetherFragmentSize, AetherFragmentDelay, AetherScanMode, AetherExtras.BuildDnsField(_settingsService.Settings));
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task ScanAetherMasqueSniAsync()
     {
-        var existing = Interlocked.Exchange(ref _masqueSniScanCts, null);
-        if (existing is not null)
+        if (_masqueSniScanCts is { } active) { active.Cancel(); return; }
+        if (!CanScanSni) return;
+        bool Idle() => _tunnel.State is ConnectionState.Disconnected or ConnectionState.Error;
+        if (!Idle() || !MasqueUploadProbe.HasIdentity)
         {
-            try { existing.Cancel(); existing.Dispose(); } catch { }
+            AetherMasqueSniStatus = Loc.T("aeTestOffline", "Disconnect and make sure a MASQUE identity exists.");
             return;
         }
-
-        var cts = new CancellationTokenSource();
+        using var cts = new CancellationTokenSource();
         _masqueSniScanCts = cts;
-        var ct = cts.Token;
-
         IsScanningAetherMasqueSni = true;
-        AetherMasqueSniStatus = Loc.T("aetherSniScanning", "Scanning MASQUE SNIs...");
-
         try
         {
-            var peer = !string.IsNullOrWhiteSpace(AetherManualPeer)
-                ? AetherManualPeer
-                : _settingsService.Settings.AetherEndpointMasque;
-
-            var results = await MasqueSniProbe.ScanAsync(
-                peer,
-                (done, total, best) =>
+            var original = AetherMasqueSni;
+            var options = CurrentUploadOptions();
+            SniResults.Clear();
+            var candidates = UploadCandidates(original, TestAllMasqueSnis);
+            var passed = 0;
+            string StageLabel(MasqueUploadProbe.Stage stage) => stage switch
+            {
+                MasqueUploadProbe.Stage.Tunnel => Loc.T("aeProbeTunnel", "MASQUE / HTTPS"),
+                MasqueUploadProbe.Stage.Upload => Loc.T("aeProbeUpload", "Upload · 1 MiB"),
+                _ => Loc.T("aeProbeEngine", "Starting Aether")
+            };
+            bool Current() => !cts.IsCancellationRequested && Idle() && CanScanSni &&
+                original == AetherMasqueSni && options == CurrentUploadOptions();
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                if (!Current()) { AetherMasqueSniStatus = Loc.T("aeProbeStopped", "Stopped. Settings unchanged."); return; }
+                var index = i;
+                var prefix = $"{i + 1}/{candidates.Length} · {candidates[i]} · ";
+                AetherMasqueSniStatus = prefix + StageLabel(MasqueUploadProbe.Stage.Engine);
+                var progress = new Progress<MasqueUploadProbe.Stage>(stage =>
                 {
-                    var text = best is not null
-                        ? $"{done}/{total} · {best.Sni} ({best.LatencyMs} ms)"
-                        : $"{done}/{total}";
-                    var disp = System.Windows.Application.Current?.Dispatcher;
-                    if (disp is not null && !disp.CheckAccess())
-                        _ = disp.BeginInvoke(() => AetherMasqueSniStatus = text);
-                    else
-                        AetherMasqueSniStatus = text;
-                },
-                ct).ConfigureAwait(true);
-
-            if (results.Count > 0)
-            {
-                var winner = results[0];
-                AetherMasqueSni = winner.Sni;
-                AetherMasqueSniStatus = string.Format(
-                    Loc.T("aetherSniFound", "Best SNI: {0} ({1} ms) · {2}/{3} working"),
-                    winner.Sni, winner.LatencyMs, results.Count, MasqueSniProbe.PresetSnis.Count);
+                    if (_masqueSniScanCts == cts && index == i && Current())
+                        AetherMasqueSniStatus = prefix + StageLabel(stage);
+                });
+                var result = await MasqueUploadProbe.MeasureAsync(options, candidates[i], cts.Token, progress);
+                cts.Token.ThrowIfCancellationRequested();
+                if (result.Milliseconds is long elapsed)
+                {
+                    var rank = 0;
+                    while (rank < passed && SniResults[rank].Milliseconds <= elapsed) rank++;
+                    SniResults.Insert(rank, new(candidates[i], elapsed, $"{elapsed:N0} ms"));
+                    passed++;
+                }
+                else SniResults.Add(new(candidates[i], null, $"{StageLabel(result.Stage)} · {result.Detail}"));
             }
-            else
+            if (!Current()) { AetherMasqueSniStatus = Loc.T("aeProbeStopped", "Stopped. Settings unchanged."); return; }
+            if (passed == 0)
             {
-                AetherMasqueSniStatus = Loc.T(
-                    "aetherSniNone",
-                    "No working SNI found on IPv4. Try IPv6 or enter an SNI manually.");
+                AetherMasqueSniStatus = Loc.T("aetherSniNone", "No upload completed. Settings unchanged.");
+                return;
             }
+            var winner = SniResults[0];
+            AetherMasqueSni = winner.Name;
+            AetherMasqueSniStatus = string.Format(Loc.T("aetherSniFound", "{0} · {1} ms · {2}/{3}"),
+                winner.Name, winner.Milliseconds, passed, candidates.Length);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) { AetherMasqueSniStatus = Loc.T("aeProbeStopped", "Stopped. Settings unchanged."); }
+        catch (Exception ex)
         {
-            AetherMasqueSniStatus = "";
+            AetherMasqueSniStatus = Loc.T("aetherSniNone", "Upload failed.") + " (" + ex.GetType().Name + ")";
         }
         finally
         {
-            Interlocked.CompareExchange(ref _masqueSniScanCts, null, cts);
-            cts.Dispose();
+            _masqueSniScanCts = null;
             IsScanningAetherMasqueSni = false;
         }
     }
@@ -3559,6 +3637,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
     partial void OnAetherUpstreamProxyChanged(string value)
     {
+        RefreshAetherControls();
         if (_suppressAetherSideEffects) return;
         _settingsService.Settings.AetherUpstreamProxy = value?.Trim() ?? "";
         _settingsService.Save();
@@ -3921,15 +4000,17 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
     public ObservableCollection<ChainedSubModeOption> ChainedSubModes { get; } = new()
     {
-        new("v2ray", "V2Ray (Direct)", "Direct standalone connection using your own V2Ray / Xray / Sing-box config", "V2Ray", "EthernetCable"),
+        new("warp_v2ray", "WARP over V2Ray", "Multi-hop: Cloudflare WARP dialed through V2Ray (Xray/Sing-box) proxy node, for networks that block the WARP edges", "WARP", "SwapHorizontal"),
 
         new("psiphon_warp", "Psiphon over WARP", "Multi-hop: Psiphon routed inside Cloudflare WARP/MASQUE tunnel", "Psiphon", "ShieldLock"),
         new("psiphon_v2ray", "Psiphon over V2Ray", "Multi-hop: Psiphon routed inside V2Ray (Xray/Sing-box) proxy node", "Psiphon", "ShieldLock"),
         new("psiphon_foxy", "Psiphon over Foxy", "Multi-hop: Psiphon routed inside Firefox VPN (Foxy)", "Psiphon", "ShieldLock"),
         new("psiphon_lantern", "Psiphon over Lantern", "Multi-hop: Psiphon routed inside the Lantern server pool", "Psiphon", "ShieldLock"),
+        new("psiphon_tor", "Psiphon over Tor", "Tor with optional custom bridges, then Psiphon", "Psiphon", "ShieldLock"),
 
         new("tor_warp", "Tor over WARP", "Multi-hop: Tor onion routing through Cloudflare WARP", "Tor", "ShieldMoon"),
         new("tor_v2ray", "Tor over V2Ray", "Multi-hop: Tor onion routing through V2Ray (Xray/Sing-box) proxy node", "Tor", "ShieldMoon"),
+        new("tor_lantern", "Tor over Lantern", "Multi-hop: Tor onion routing through the Lantern server pool", "Tor", "ShieldMoon"),
 
         new("foxy_warp", "Foxy over WARP", "Multi-hop: Firefox VPN tunnelled inside Cloudflare WARP", "Foxy", "Firefox"),
         new("foxy_v2ray", "Foxy over V2Ray", "Multi-hop: Firefox VPN tunnelled inside V2Ray (Xray/Sing-box) proxy node", "Foxy", "Firefox"),
@@ -3938,7 +4019,13 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
         new("veep_warp", "Veep over WARP", "Multi-hop: Veep proxy dialed inside Cloudflare WARP", "Veep", "ShieldCheck"),
 
-        new("warp_v2ray", "WARP over V2Ray", "Multi-hop: Cloudflare WARP dialed through V2Ray (Xray/Sing-box) proxy node, for networks that block the WARP edges", "WARP", "SwapHorizontal"),
+        new("v2ray", "V2Ray (Direct)", "Direct standalone connection using your own V2Ray / Xray / Sing-box config", "V2Ray", "EthernetCable"),
+
+        new("vpngate_warp", "VPN Gate over WARP", "Volunteer OpenVPN exit through WARP", "VPN Gate", "Earth"),
+        new("vpngate_lantern", "VPN Gate over Lantern", "Volunteer OpenVPN exit through Lantern", "VPN Gate", "Earth"),
+        new("vpngate_foxy", "VPN Gate over Foxy", "Volunteer OpenVPN exit through Firefox VPN (Foxy)", "VPN Gate", "Earth"),
+
+        new("usque_proton", "Proton over WARP", "Free Proton guest exit through WARP (TUN or proxy).", "Proton", "ShieldLock"),
     };
 
     [ObservableProperty]
@@ -3948,8 +4035,14 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     [NotifyPropertyChangedFor(nameof(IsChainedFoxyWarp))]
     [NotifyPropertyChangedFor(nameof(IsChainedPsiphonV2Ray))]
     [NotifyPropertyChangedFor(nameof(IsChainedPsiphonFoxy))]
+    [NotifyPropertyChangedFor(nameof(IsChainedPsiphonTor))]
+    [NotifyPropertyChangedFor(nameof(IsChainedVpnGate))]
+    [NotifyPropertyChangedFor(nameof(IsChainedVpnGateLantern))]
+    [NotifyPropertyChangedFor(nameof(IsChainedVpnGateFoxy))]
+    [NotifyPropertyChangedFor(nameof(IsUsqueProton))]
     [NotifyPropertyChangedFor(nameof(IsChainedPsiphonLantern))]
     [NotifyPropertyChangedFor(nameof(IsChainedTorV2Ray))]
+    [NotifyPropertyChangedFor(nameof(IsChainedTorLantern))]
     [NotifyPropertyChangedFor(nameof(IsChainedFoxyV2Ray))]
     [NotifyPropertyChangedFor(nameof(IsChainedWarpV2Ray))]
     [NotifyPropertyChangedFor(nameof(IsChainedLanternWarp))]
@@ -3972,9 +4065,15 @@ public sealed partial class SettingsViewModel : PageViewModelBase
                 "v2ray" => ConnectionMethod.V2Ray,
                 "psiphon_v2ray" => ConnectionMethod.PsiphonOverV2Ray,
                 "psiphon_foxy" => ConnectionMethod.PsiphonOverFoxy,
+                "psiphon_tor" => ConnectionMethod.PsiphonOverTor,
+                "vpngate_warp" => ConnectionMethod.VpnGateOverWarp,
+                "vpngate_lantern" => ConnectionMethod.VpnGateOverLantern,
+                "vpngate_foxy" => ConnectionMethod.VpnGateOverFoxy,
+                "usque_proton" => ConnectionMethod.UsqueProton,
                 "psiphon_lantern" => ConnectionMethod.PsiphonOverLantern,
                 "tor_warp" => ConnectionMethod.TorOverWarp,
                 "tor_v2ray" => ConnectionMethod.TorOverV2Ray,
+                "tor_lantern" => ConnectionMethod.TorOverLantern,
                 "foxy_warp" => ConnectionMethod.FoxyOverWarp,
                 "foxy_v2ray" => ConnectionMethod.FoxyOverV2Ray,
                 "warp_v2ray" => ConnectionMethod.WarpOverV2Ray,
@@ -4003,8 +4102,22 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     public bool IsChainedFoxyWarp => SelectedChainedSubMode == "foxy_warp";
     public bool IsChainedPsiphonV2Ray => SelectedChainedSubMode == "psiphon_v2ray";
     public bool IsChainedPsiphonFoxy => SelectedChainedSubMode == "psiphon_foxy";
+    public bool IsChainedPsiphonTor => SelectedChainedSubMode == "psiphon_tor";
+    [ObservableProperty] private string _selectedChainedProtonOuterTransport = "auto";
+
+    partial void OnSelectedChainedProtonOuterTransportChanged(string value)
+    {
+        _settingsService.Settings.ChainedProtonOuterTransport = NormalizeChainedOuter(value);
+        _settingsService.Save();
+    }
+
+    public bool IsUsqueProton => SelectedChainedSubMode == "usque_proton";
+    public bool IsChainedVpnGate => SelectedChainedSubMode == "vpngate_warp";
+    public bool IsChainedVpnGateLantern => SelectedChainedSubMode == "vpngate_lantern";
+    public bool IsChainedVpnGateFoxy => SelectedChainedSubMode == "vpngate_foxy";
     public bool IsChainedPsiphonLantern => SelectedChainedSubMode == "psiphon_lantern";
     public bool IsChainedTorV2Ray => SelectedChainedSubMode == "tor_v2ray";
+    public bool IsChainedTorLantern => SelectedChainedSubMode == "tor_lantern";
     public bool IsChainedFoxyV2Ray => SelectedChainedSubMode == "foxy_v2ray";
     public bool IsChainedWarpV2Ray => SelectedChainedSubMode == "warp_v2ray";
     public bool IsChainedLanternWarp => SelectedChainedSubMode == "lantern_warp";
@@ -4085,6 +4198,15 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         _settingsService.Settings.ChainedVeepOuterTransport = norm;
         _settingsService.Save();
         RestartIfActive(ConnectionMethod.VeepOverWarp);
+    }
+
+    [ObservableProperty] private string _selectedChainedVpnGateOuterTransport = "auto";
+    partial void OnSelectedChainedVpnGateOuterTransportChanged(string value)
+    {
+        var norm = NormalizeChainedOuter(value);
+        _settingsService.Settings.ChainedVpnGateOuterTransport = norm;
+        _settingsService.Save();
+        RestartIfActive(ConnectionMethod.VpnGateOverWarp);
     }
 
     [ObservableProperty]
@@ -4827,6 +4949,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         (v ?? "").Trim().ToLowerInvariant() switch
         {
             "off" => "off",
+            "default" => "default",
             "light" => "light",
             "firewall" => "firewall",
             "gfw" => "gfw",
@@ -4871,7 +4994,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         _settingsService.Settings.AetherScanModeMim = "turbo";
         _settingsService.Settings.AetherNoize = "balanced";
         _settingsService.Settings.AetherIpVersion = "4";
-        _settingsService.Settings.AetherExitLoc = "";
         _settingsService.Settings.AetherWiwOuterPeer = "";
         _settingsService.Settings.AetherWiwInnerPeer = "";
         _settingsService.Settings.AetherMimOuterPeer = "";
@@ -4911,7 +5033,6 @@ public sealed partial class SettingsViewModel : PageViewModelBase
         AetherScanMode = "balanced";
         AetherNoize = "balanced";
         AetherIpVersion = "4";
-        AetherExitLoc = "";
         AetherWiwOuterPeer = "";
         AetherWiwInnerPeer = "";
         AetherMimOuterPeer = "";

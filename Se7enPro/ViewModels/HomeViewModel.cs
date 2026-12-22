@@ -264,7 +264,7 @@ public sealed partial class HomeViewModel : PageViewModelBase
             ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.TorOverV2Ray or
             ConnectionMethod.FoxyOverWarp or ConnectionMethod.FoxyOverV2Ray or
             ConnectionMethod.WarpOverV2Ray or ConnectionMethod.PsiphonOverFoxy or
-            ConnectionMethod.PsiphonOverLantern or ConnectionMethod.V2Ray => SettingsTab.Chained,
+            ConnectionMethod.PsiphonOverTor or ConnectionMethod.VpnGateOverWarp or ConnectionMethod.VpnGateOverLantern or ConnectionMethod.VpnGateOverFoxy or ConnectionMethod.UsqueProton or ConnectionMethod.TorOverLantern or ConnectionMethod.PsiphonOverLantern or ConnectionMethod.V2Ray => SettingsTab.Chained,
             _ => SettingsTab.General
         };
         if (App.Services != null)
@@ -282,6 +282,12 @@ public sealed partial class HomeViewModel : PageViewModelBase
                 else if (CurrentMethod == ConnectionMethod.TorOverWarp) settingsVm.SelectedChainedSubMode = "tor_warp";
                 else if (CurrentMethod == ConnectionMethod.PsiphonOverV2Ray) settingsVm.SelectedChainedSubMode = "psiphon_v2ray";
                 else if (CurrentMethod == ConnectionMethod.PsiphonOverFoxy) settingsVm.SelectedChainedSubMode = "psiphon_foxy";
+                else if (CurrentMethod == ConnectionMethod.PsiphonOverTor) settingsVm.SelectedChainedSubMode = "psiphon_tor";
+                else if (CurrentMethod == ConnectionMethod.UsqueProton) settingsVm.SelectedChainedSubMode = "usque_proton";
+                else if (CurrentMethod == ConnectionMethod.TorOverLantern) settingsVm.SelectedChainedSubMode = "tor_lantern";
+                else if (CurrentMethod == ConnectionMethod.VpnGateOverWarp) settingsVm.SelectedChainedSubMode = "vpngate_warp";
+                else if (CurrentMethod == ConnectionMethod.VpnGateOverLantern) settingsVm.SelectedChainedSubMode = "vpngate_lantern";
+                else if (CurrentMethod == ConnectionMethod.VpnGateOverFoxy) settingsVm.SelectedChainedSubMode = "vpngate_foxy";
                 else if (CurrentMethod == ConnectionMethod.PsiphonOverLantern) settingsVm.SelectedChainedSubMode = "psiphon_lantern";
                 else if (CurrentMethod == ConnectionMethod.TorOverV2Ray) settingsVm.SelectedChainedSubMode = "tor_v2ray";
                 else if (CurrentMethod == ConnectionMethod.FoxyOverWarp) settingsVm.SelectedChainedSubMode = "foxy_warp";
@@ -373,7 +379,7 @@ public sealed partial class HomeViewModel : PageViewModelBase
 
     public ObservableCollection<Country> ActiveRegions => CurrentMethod switch
     {
-        ConnectionMethod.Tor or ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray => TorRegions,
+        ConnectionMethod.Tor or ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray or ConnectionMethod.TorOverLantern => TorRegions,
         ConnectionMethod.Foxy or ConnectionMethod.FoxyOverWarp or ConnectionMethod.FoxyOverV2Ray => FoxyRegions,
         ConnectionMethod.Lantern or ConnectionMethod.LanternOverWarp => LanternRegions,
         ConnectionMethod.Veep or ConnectionMethod.VeepOverWarp => VeepRegions,
@@ -449,12 +455,15 @@ public sealed partial class HomeViewModel : PageViewModelBase
         }
         else if (token is "psiphon_over_warp" or "tor_over_warp" or "foxy_over_warp"
                  or "psiphon_over_v2ray" or "tor_over_v2ray" or "foxy_over_v2ray" or "warp_over_v2ray"
-                 or "psiphon_over_foxy" or "psiphon_over_lantern" or "lantern_over_warp" or "veep_over_warp")
+                 or "psiphon_over_foxy" or "psiphon_over_tor" or "vpngate_over_warp" or "usque_proton" or "psiphon_over_lantern" or "lantern_over_warp" or "veep_over_warp")
         {
             _settings.Settings.ChainedSubMode = token switch
             {
                 "psiphon_over_v2ray" => "psiphon_v2ray",
                 "psiphon_over_foxy" => "psiphon_foxy",
+                "psiphon_over_tor" => "psiphon_tor",
+                "vpngate_over_warp" => "vpngate_warp",
+                "usque_proton" => "usque_proton",
                 "psiphon_over_lantern" => "psiphon_lantern",
                 "tor_over_warp" => "tor_warp",
                 "tor_over_v2ray" => "tor_v2ray",
@@ -482,8 +491,8 @@ public sealed partial class HomeViewModel : PageViewModelBase
         var s = _settings.Settings;
         var code = CurrentMethod switch
         {
-            ConnectionMethod.Tor or ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray => s.TorExitCountry,
-            ConnectionMethod.Psiphon or ConnectionMethod.PsiphonOverWarp or ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.PsiphonOverFoxy or ConnectionMethod.PsiphonOverLantern => s.EgressRegion,
+            ConnectionMethod.Tor or ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray or ConnectionMethod.TorOverLantern => s.TorExitCountry,
+            ConnectionMethod.Psiphon or ConnectionMethod.PsiphonOverWarp or ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.PsiphonOverFoxy or ConnectionMethod.PsiphonOverTor or ConnectionMethod.PsiphonOverLantern => s.EgressRegion,
             ConnectionMethod.Foxy or ConnectionMethod.FoxyOverWarp or ConnectionMethod.FoxyOverV2Ray => s.FirefoxServerCountry,
             ConnectionMethod.Veep or ConnectionMethod.VeepOverWarp => s.VeepRegion,
             ConnectionMethod.WarpOnWarp => string.Equals(s.AetherGoolNat64?.Trim(), "off", StringComparison.OrdinalIgnoreCase) ? "auto" : s.AetherGoolNat64,
@@ -523,10 +532,10 @@ public sealed partial class HomeViewModel : PageViewModelBase
         var s = _settings.Settings;
         switch (CurrentMethod)
         {
-            case ConnectionMethod.Tor or ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray:
+            case ConnectionMethod.Tor or ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray or ConnectionMethod.TorOverLantern:
                 s.TorExitCountry = isAuto ? "" : code.ToLowerInvariant();
                 break;
-            case ConnectionMethod.Psiphon or ConnectionMethod.PsiphonOverWarp or ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.PsiphonOverFoxy or ConnectionMethod.PsiphonOverLantern:
+            case ConnectionMethod.Psiphon or ConnectionMethod.PsiphonOverWarp or ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.PsiphonOverFoxy or ConnectionMethod.PsiphonOverTor or ConnectionMethod.PsiphonOverLantern:
                 s.EgressRegion = isAuto ? "" : code.ToUpperInvariant();
                 break;
             case ConnectionMethod.Foxy or ConnectionMethod.FoxyOverWarp or ConnectionMethod.FoxyOverV2Ray:
@@ -632,14 +641,15 @@ public sealed partial class HomeViewModel : PageViewModelBase
                       or ConnectionMethod.VeepOverWarp
                       or ConnectionMethod.PsiphonOverV2Ray
                       or ConnectionMethod.TorOverV2Ray
+                      or ConnectionMethod.TorOverLantern
                       or ConnectionMethod.FoxyOverV2Ray
                       or ConnectionMethod.PsiphonOverFoxy
-                      or ConnectionMethod.PsiphonOverLantern
+                      or ConnectionMethod.PsiphonOverTor or ConnectionMethod.PsiphonOverLantern
         || (CurrentMethod == ConnectionMethod.WarpOnWarp && !AetherExtras.IsClassicGool(_settings.Settings));
 
     public string RegionPickerTitle => CurrentMethod switch
     {
-        ConnectionMethod.Tor or ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray => Loc.Of("Exit country"),
+        ConnectionMethod.Tor or ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray or ConnectionMethod.TorOverLantern => Loc.Of("Exit country"),
         ConnectionMethod.Foxy or ConnectionMethod.FoxyOverWarp or ConnectionMethod.FoxyOverV2Ray => Loc.Of("Edge location"),
         ConnectionMethod.Lantern or ConnectionMethod.LanternOverWarp => Loc.Of("Region"),
         ConnectionMethod.Veep or ConnectionMethod.VeepOverWarp => Loc.Of("Location"),
@@ -649,7 +659,7 @@ public sealed partial class HomeViewModel : PageViewModelBase
 
     public string RegionPickerHint => CurrentMethod switch
     {
-        ConnectionMethod.Tor or ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray
+        ConnectionMethod.Tor or ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray or ConnectionMethod.TorOverLantern
             => Loc.Of("Tor exit relay country. Fewer relays in a country means slower circuits."),
         ConnectionMethod.Foxy or ConnectionMethod.FoxyOverWarp or ConnectionMethod.FoxyOverV2Ray
             => Loc.Of("Mozilla's edge location your traffic leaves from. Recommended picks the closest edge."),
@@ -674,30 +684,30 @@ public sealed partial class HomeViewModel : PageViewModelBase
 
     public string RouteIpLabel => CurrentMethod switch
     {
-        ConnectionMethod.Psiphon or ConnectionMethod.PsiphonOverWarp or ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.PsiphonOverFoxy or ConnectionMethod.PsiphonOverLantern => "IP",
+        ConnectionMethod.Psiphon or ConnectionMethod.PsiphonOverWarp or ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.PsiphonOverFoxy or ConnectionMethod.PsiphonOverTor or ConnectionMethod.PsiphonOverLantern => "IP",
         _ => "EDGE",
     };
 
     public string RouteIpTooltip => CurrentMethod switch
     {
-        ConnectionMethod.Psiphon or ConnectionMethod.PsiphonOverWarp or ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.PsiphonOverFoxy or ConnectionMethod.PsiphonOverLantern
+        ConnectionMethod.Psiphon or ConnectionMethod.PsiphonOverWarp or ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.PsiphonOverFoxy or ConnectionMethod.PsiphonOverTor or ConnectionMethod.PsiphonOverLantern
             => Loc.T("homeEdgeIpHint", "Edge IP tunnel-core is currently routing through"),
         _ => Loc.T("homeCloudflareEdgeHint", "Cloudflare edge address this session is bound to"),
     };
 
     public string RouteSniLabel => CurrentMethod switch
     {
-        ConnectionMethod.Psiphon or ConnectionMethod.PsiphonOverWarp or ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.PsiphonOverFoxy or ConnectionMethod.PsiphonOverLantern => "SNI",
-        ConnectionMethod.Tor or ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray => "STATUS",
+        ConnectionMethod.Psiphon or ConnectionMethod.PsiphonOverWarp or ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.PsiphonOverFoxy or ConnectionMethod.PsiphonOverTor or ConnectionMethod.PsiphonOverLantern => "SNI",
+        ConnectionMethod.Tor or ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray or ConnectionMethod.TorOverLantern => "STATUS",
         ConnectionMethod.Shard => "HOST",
         _ => "MODE",
     };
 
     public string RouteSniTooltip => CurrentMethod switch
     {
-        ConnectionMethod.Psiphon or ConnectionMethod.PsiphonOverWarp or ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.PsiphonOverFoxy or ConnectionMethod.PsiphonOverLantern
+        ConnectionMethod.Psiphon or ConnectionMethod.PsiphonOverWarp or ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.PsiphonOverFoxy or ConnectionMethod.PsiphonOverTor or ConnectionMethod.PsiphonOverLantern
             => Loc.T("homeSniHint", "SNI hostname tunnel-core is currently presenting to the CDN"),
-        ConnectionMethod.Tor or ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray
+        ConnectionMethod.Tor or ConnectionMethod.TorOverWarp or ConnectionMethod.TorOverV2Ray or ConnectionMethod.TorOverLantern
             => Loc.T("homeTorBootstrapHint", "Tor bootstrap progress"),
         ConnectionMethod.Shard
             => Loc.T("homeShardSniHint", "Host / SNI header presented by SHARD to Cloudflare edge"),
@@ -1169,8 +1179,7 @@ public sealed partial class HomeViewModel : PageViewModelBase
                     });
                     return;
                 }
-                if (CurrentMethod is ConnectionMethod.Foxy or ConnectionMethod.FoxyOverWarp
-                    or ConnectionMethod.FoxyOverV2Ray or ConnectionMethod.PsiphonOverFoxy)
+                if (CurrentMethod.IsFoxy())
                 {
                     var accounts = _settings.Settings.FirefoxAccounts;
                     if (accounts == null || accounts.Count == 0)

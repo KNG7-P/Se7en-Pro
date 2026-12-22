@@ -129,6 +129,7 @@ internal static class MihomoSingBoxModalTests
             Port = 443,
             UserId = "00000000-0000-0000-0000-000000000000",
             Network = "xhttp",
+            XHttpMode = "packet-up",
             Security = "tls",
             Sni = "example.com",
             Path = "/xhttp"
@@ -204,6 +205,7 @@ internal static class MihomoSingBoxModalTests
 
         var chainedXrayJson = V2RayConfigBuilder.BuildCoreConfigJson(
             settings, xhttpNode, isXray: true, isChainedOuter: true, socksPort: 18181, httpPort: 18182, dnsPlan: dnsPlan);
+        Check(chainedXrayJson.Contains("packet-up", StringComparison.Ordinal), "Xray receives explicit XHTTP mode");
         var chainedSbJson = V2RayConfigBuilder.BuildCoreConfigJson(
             settings, huNode, isXray: false, isChainedOuter: true, socksPort: 18181, httpPort: 18182, dnsPlan: dnsPlan);
 

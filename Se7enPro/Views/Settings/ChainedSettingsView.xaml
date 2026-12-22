@@ -40,7 +40,18 @@
                                                     <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
-                                                <materialDesign:PackIcon Grid.Column="0" Kind="{Binding IconKind}" Width="14" Height="14" Foreground="{StaticResource Brand.AccentBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                <materialDesign:PackIcon Grid.Column="0" Kind="{Binding IconKind}" Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                    <materialDesign:PackIcon.Style>
+                                                        <Style TargetType="materialDesign:PackIcon">
+                                                            <Setter Property="Foreground" Value="{StaticResource Brand.AccentBrush}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Key}" Value="vpngate_warp">
+                                                                    <Setter Property="Foreground" Value="#F59E0B" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </materialDesign:PackIcon.Style>
+                                                </materialDesign:PackIcon>
                                                 <Border Grid.Column="1" Background="{DynamicResource Surface.SubtleBg}" BorderBrush="{DynamicResource Surface.SubtleBorder}" BorderThickness="1" CornerRadius="4" Padding="5,1.5" Margin="0,0,8,0" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding Category}" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}" />
                                                 </Border>
@@ -232,6 +243,52 @@
                                 </Grid>
 
                                 <TextBlock Text="{DynamicResource Loc_FoxyPsiphonChainHint}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Settings.Card}" Visibility="{Binding IsChainedPsiphonTor, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Settings.SectionTitle}" Text="Psiphon over Tor" />
+                                <TextBlock Style="{StaticResource Settings.SectionSubtitle}" Text="{DynamicResource Loc_TorChainInfo}" TextWrapping="Wrap" Margin="0,4,0,10" />
+                                <TextBox Text="{Binding TorBridges, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True"
+                                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Height="110" Padding="10,8"
+                                         FontFamily="{StaticResource UI.MonoFontFamily}" FlowDirection="LeftToRight"
+                                         AutomationProperties.Name="{DynamicResource Loc_torBridgesInputHint}" />
+                                <Button Command="{Binding ClearTorBridgesCommand}" Content="{DynamicResource Loc_torClearBridges}" Style="{StaticResource UI.Btn.Danger}" HorizontalAlignment="Left" Margin="0,6,0,0" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Settings.Card}" Visibility="{Binding IsChainedVpnGate, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Settings.SectionTitle}" Text="VPN Gate over WARP" />
+                                <TextBlock Style="{StaticResource Settings.SectionSubtitle}" Text="{DynamicResource Loc_VpnGateInfo}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                <TextBlock Style="{StaticResource UI.FieldLabel}" Text="{DynamicResource Loc_OUTERWARPTRANSPORT}" Margin="0,10,0,6" />
+                                <ComboBox Style="{StaticResource UI.CustomComboBox}" ItemsSource="{Binding ChainedOuterTransports}" SelectedValue="{Binding SelectedChainedVpnGateOuterTransport}" SelectedValuePath="Key" DisplayMemberPath="Display" Height="38" HorizontalAlignment="Stretch" AutomationProperties.Name="{DynamicResource Loc_OUTERWARPTRANSPORT}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Settings.Card}" Visibility="{Binding IsChainedVpnGateLantern, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Settings.SectionTitle}" Text="VPN Gate over Lantern" />
+                                <TextBlock Style="{StaticResource Settings.SectionSubtitle}" Text="{DynamicResource Loc_VpnGateLanternInfo}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Settings.Card}" Visibility="{Binding IsChainedVpnGateFoxy, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Settings.SectionTitle}" Text="VPN Gate over Foxy" />
+                                <TextBlock Style="{StaticResource Settings.SectionSubtitle}" Text="{DynamicResource Loc_VpnGateFoxyInfo}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Settings.Card}" Visibility="{Binding IsUsqueProton, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Settings.SectionTitle}" Text="Proton over WARP" />
+                                <TextBlock Style="{StaticResource Settings.SectionSubtitle}" Text="{DynamicResource Loc_ProtonAetherHint}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                <TextBlock Style="{StaticResource UI.FieldLabel}" Text="{DynamicResource Loc_OUTERWARPTRANSPORT}" Margin="0,10,0,6" />
+                                <ComboBox Style="{StaticResource UI.CustomComboBox}" ItemsSource="{Binding ChainedOuterTransports}" SelectedValue="{Binding SelectedChainedProtonOuterTransport}" SelectedValuePath="Key" DisplayMemberPath="Display" Height="38" HorizontalAlignment="Stretch" AutomationProperties.Name="{DynamicResource Loc_OUTERWARPTRANSPORT}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Settings.Card}" Visibility="{Binding IsChainedTorLantern, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Settings.SectionTitle}" Text="Tor over Lantern" />
+                                <TextBlock Style="{StaticResource Settings.SectionSubtitle}" Text="{DynamicResource Loc_TorLanternInfo}" TextWrapping="Wrap" Margin="0,6,0,0" />
                             </StackPanel>
                         </Border>
 

@@ -50,6 +50,12 @@ public enum ConnectionMethod
         PsiphonOverLantern = 20,
 
         V2Ray = 21,
+        PsiphonOverTor = 22,
+        VpnGateOverWarp = 23,
+        UsqueProton = 24,
+        VpnGateOverLantern = 25,
+        VpnGateOverFoxy = 26,
+        TorOverLantern = 28,
 }
 
 public sealed record ConnectionMethodOption(
@@ -106,7 +112,7 @@ public static class ConnectionMethodExtensions
             ColorHex: "#8B5CF6"),
 
         new("warp_on_warp", "Gool",
-            "A WireGuard WARP identity carried inside MASQUE, registered through that tunnel, so Cloudflare sees a foreign exit. Classic WARP-in-WARP is a setting.",
+            "WireGuard travels through MASQUE. Public NAT64 is optional in Advanced settings.",
             GroupKey: "WARP",
             IconKind: "Flash",
             ColorHex: "#8B5CF6"),
@@ -153,6 +159,10 @@ public static class ConnectionMethodExtensions
             IconKind: "ShieldLock",
             ColorHex: "#06B6D4"),
 
+        new("psiphon_over_tor", "Psiphon over Tor",
+            "Connect to Tor with optional custom bridges, then start Psiphon through Tor.",
+            GroupKey: "PSIPHON", IconKind: "ShieldLock"),
+
         new("tor", "Tor",
             "The Tor network with optional bridges and pluggable transports.",
             GroupKey: "TOR",
@@ -167,6 +177,12 @@ public static class ConnectionMethodExtensions
 
         new("tor_over_v2ray", "Tor over V2Ray",
             "Multi-hop: Tor network traffic routed through V2Ray / Xray / Sing-box proxy node.",
+            GroupKey: "TOR",
+            IconKind: "ShieldMoon",
+            ColorHex: "#C084FC"),
+
+        new("tor_over_lantern", "Tor over Lantern",
+            "Multi-hop: Tor network traffic routed through the Lantern server pool.",
             GroupKey: "TOR",
             IconKind: "ShieldMoon",
             ColorHex: "#C084FC"),
@@ -226,6 +242,22 @@ public static class ConnectionMethodExtensions
             GroupKey: "V2RAY",
             IconKind: "EthernetCable",
             ColorHex: "#10B981"),
+
+        new("vpngate_over_warp", "VPN Gate over WARP",
+            "Public volunteer OpenVPN exit via WARP. Residential status is not guaranteed.",
+            GroupKey: "VPN GATE", IconKind: "Earth", ColorHex: "#F59E0B"),
+
+        new("vpngate_over_lantern", "VPN Gate over Lantern",
+            "Public volunteer OpenVPN exit via Lantern. Residential status is not guaranteed.",
+            GroupKey: "VPN GATE", IconKind: "Earth", ColorHex: "#F59E0B"),
+
+        new("vpngate_over_foxy", "VPN Gate over Foxy",
+            "Public volunteer OpenVPN exit via Firefox VPN (Foxy). Residential status is not guaranteed.",
+            GroupKey: "VPN GATE", IconKind: "Earth", ColorHex: "#F59E0B"),
+
+        new("usque_proton", "Proton over WARP",
+            "Free Proton guest exit through WARP (TUN or proxy).",
+            GroupKey: "PROTON", IconKind: "ShieldLock", ColorHex: "#A78BFA"),
     };
 
         public static string ToToken(this ConnectionMethod method) => method switch
@@ -242,10 +274,16 @@ public static class ConnectionMethodExtensions
         ConnectionMethod.TorOverWarp => "tor_over_warp",
         ConnectionMethod.PsiphonOverV2Ray => "psiphon_over_v2ray",
         ConnectionMethod.TorOverV2Ray => "tor_over_v2ray",
+        ConnectionMethod.TorOverLantern => "tor_over_lantern",
         ConnectionMethod.Foxy => "foxy",
         ConnectionMethod.FoxyOverWarp => "foxy_over_warp",
         ConnectionMethod.FoxyOverV2Ray => "foxy_over_v2ray",
         ConnectionMethod.PsiphonOverFoxy => "psiphon_over_foxy",
+        ConnectionMethod.PsiphonOverTor => "psiphon_over_tor",
+        ConnectionMethod.VpnGateOverWarp => "vpngate_over_warp",
+        ConnectionMethod.VpnGateOverLantern => "vpngate_over_lantern",
+        ConnectionMethod.VpnGateOverFoxy => "vpngate_over_foxy",
+        ConnectionMethod.UsqueProton => "usque_proton",
         ConnectionMethod.PsiphonOverLantern => "psiphon_over_lantern",
         ConnectionMethod.Lantern => "lantern",
         ConnectionMethod.LanternOverWarp => "lantern_over_warp",
@@ -280,18 +318,23 @@ public static class ConnectionMethodExtensions
             "tor_over_warp" or "toroverwarp" or "tow" => ConnectionMethod.TorOverWarp,
             "psiphon_over_v2ray" or "psiphonoverv2ray" or "psiphon_v2ray" or "pov" => ConnectionMethod.PsiphonOverV2Ray,
             "tor_over_v2ray" or "toroverv2ray" or "tor_v2ray" or "tov" => ConnectionMethod.TorOverV2Ray,
+            "tor_over_lantern" or "toroverlantern" or "tor_lantern" or "tol" => ConnectionMethod.TorOverLantern,
             "foxy" or "firefox" or "firefox_vpn" or "foxy_vpn" => ConnectionMethod.Foxy,
             "foxy_over_warp" or "foxyoverwarp" or "firefox_over_warp" or "fow" => ConnectionMethod.FoxyOverWarp,
             "foxy_over_v2ray" or "foxyoverv2ray" or "firefox_over_v2ray" or "fov" => ConnectionMethod.FoxyOverV2Ray,
             "psiphon_over_foxy" or "psiphonoverfoxy" or "psiphon_foxy" or "pof" => ConnectionMethod.PsiphonOverFoxy,
+            "psiphon_over_tor" or "psiphonovertor" or "psiphon_tor" or "pot" => ConnectionMethod.PsiphonOverTor,
+            "usque_proton" => ConnectionMethod.UsqueProton,
+            "vpngate_over_warp" or "vpngate_warp" => ConnectionMethod.VpnGateOverWarp,
+            "vpngate_over_lantern" or "vpngate_lantern" => ConnectionMethod.VpnGateOverLantern,
+            "vpngate_over_foxy" or "vpngate_foxy" => ConnectionMethod.VpnGateOverFoxy,
             "psiphon_over_lantern" or "psiphonoverlantern" or "psiphon_lantern" or "pol" => ConnectionMethod.PsiphonOverLantern,
             "lantern" => ConnectionMethod.Lantern,
             "lantern_over_warp" or "lanternoverwarp" or "lantern_warp" or "low" => ConnectionMethod.LanternOverWarp,
             "veep" or "vpeen" => ConnectionMethod.Veep,
             "veep_over_warp" or "veepoverwarp" or "veep_warp" or "vow" => ConnectionMethod.VeepOverWarp,
             "v2ray" or "xray" or "singbox" or "sing_box" or "sing-box" => ConnectionMethod.V2Ray,
-            "psiphon_over_tor" or "psiphonovertor" or "psiphon_tor" or "pot"
-                or "psiphon_over_shard" or "psiphonoovershard" or "psiphon_shard" or "pos" => ConnectionMethod.Psiphon,
+            "psiphon_over_shard" or "psiphonoovershard" or "psiphon_shard" or "pos" => ConnectionMethod.Psiphon,
 
             "auto" or "automatic" or "best" or "smart" => ConnectionMethod.WireGuard,
 
@@ -310,6 +353,8 @@ public static class ConnectionMethodExtensions
                    or ConnectionMethod.TorOverWarp
                    or ConnectionMethod.FoxyOverWarp
                    or ConnectionMethod.LanternOverWarp
+                   or ConnectionMethod.VpnGateOverWarp
+                   or ConnectionMethod.UsqueProton
                    or ConnectionMethod.VeepOverWarp
                    or ConnectionMethod.WarpOverV2Ray;
 
@@ -319,6 +364,7 @@ public static class ConnectionMethodExtensions
         public static bool IsChained(this ConnectionMethod method) =>
         method is ConnectionMethod.PsiphonOverWarp
                or ConnectionMethod.TorOverWarp
+               or ConnectionMethod.TorOverLantern
                or ConnectionMethod.PsiphonOverV2Ray
                or ConnectionMethod.TorOverV2Ray
                or ConnectionMethod.WarpOverV2Ray
@@ -326,8 +372,21 @@ public static class ConnectionMethodExtensions
                or ConnectionMethod.FoxyOverV2Ray
                or ConnectionMethod.PsiphonOverFoxy
                or ConnectionMethod.PsiphonOverLantern
+               or ConnectionMethod.PsiphonOverTor
                or ConnectionMethod.LanternOverWarp
+               or ConnectionMethod.VpnGateOverWarp
+               or ConnectionMethod.VpnGateOverLantern
+               or ConnectionMethod.VpnGateOverFoxy
+               or ConnectionMethod.UsqueProton
                or ConnectionMethod.VeepOverWarp;
+
+        public static bool IsProton(this ConnectionMethod method) =>
+        method == ConnectionMethod.UsqueProton;
+
+        public static bool IsVpnGate(this ConnectionMethod method) =>
+        method is ConnectionMethod.VpnGateOverWarp
+               or ConnectionMethod.VpnGateOverLantern
+               or ConnectionMethod.VpnGateOverFoxy;
 
         public static bool IsLantern(this ConnectionMethod method) =>
         method is ConnectionMethod.Lantern
@@ -341,7 +400,8 @@ public static class ConnectionMethodExtensions
         method is ConnectionMethod.Foxy
                or ConnectionMethod.FoxyOverWarp
                or ConnectionMethod.FoxyOverV2Ray
-               or ConnectionMethod.PsiphonOverFoxy;
+               or ConnectionMethod.PsiphonOverFoxy
+               or ConnectionMethod.VpnGateOverFoxy;
 
         public static bool IsV2Ray(this ConnectionMethod method) =>
         method is ConnectionMethod.V2Ray

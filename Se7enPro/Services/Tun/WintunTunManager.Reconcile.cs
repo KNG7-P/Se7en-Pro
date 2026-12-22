@@ -142,6 +142,7 @@ public sealed partial class WintunTunManager
 
     private async Task SuperviseAsync(int socksPort, CancellationToken ct)
     {
+        var pathRecovery = new PathRecovery();
         var restarts = 0;
         var windowStart = DateTime.UtcNow;
 
@@ -188,7 +189,7 @@ public sealed partial class WintunTunManager
                     WriteDiag($"post-start endpoint/split sync notice: {ex.Message}");
                 }
                 var startedAt = DateTime.UtcNow;
-                await WaitForProcessExitAsync(ct);
+                await WaitForProcessExitAsync(ct, pathRecovery);
                 if (ct.IsCancellationRequested) return;
 
                 if (DateTime.UtcNow - startedAt > TimeSpan.FromMinutes(1))

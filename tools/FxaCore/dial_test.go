@@ -147,3 +147,12 @@ func TestDialRaceAndCooldown(t *testing.T) {
 		t.Fatalf("expected failed address %s to be demoted behind %s, got %v", bad, good, ordered)
 	}
 }
+
+func TestDirectCandidatesKeepAlternates(t *testing.T) {
+	primary := netip.MustParseAddr("146.75.117.91")
+	alternate := netip.MustParseAddr("151.101.1.91")
+	got := directCandidates("api.accounts.firefox.com", []netip.Addr{primary}, []netip.Addr{primary, alternate})
+	if len(got) < 3 || got[0] != primary || got[1] != alternate {
+		t.Fatalf("missing alternatives: %v", got)
+	}
+}

@@ -49,7 +49,7 @@
                             </Grid.ColumnDefinitions>
 
                             <Grid Grid.Column="0" Width="28" Height="28" Margin="0,0,10,0" VerticalAlignment="Center">
-                                <ProgressBar x:Name="TransportConnectingRing" Width="22" Height="22" IsIndeterminate="True" Style="{StaticResource MaterialDesignCircularProgressBar}" Foreground="#0EA5E9" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+                                <ProgressBar x:Name="TransportConnectingRing" Width="22" Height="22" IsIndeterminate="False" Style="{StaticResource MaterialDesignCircularProgressBar}" Foreground="#0EA5E9" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
                                 <Border x:Name="TransportConnectedBadge" Width="26" Height="26" CornerRadius="13" Background="#2510B981" BorderBrush="#6010B981" BorderThickness="1" Visibility="Collapsed">
                                     <materialDesign:PackIcon Kind="Check" Width="15" Height="15" Foreground="#10B981" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
@@ -194,7 +194,7 @@
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <ProgressBar x:Name="BusyIndicator" Width="14" Height="14" IsIndeterminate="True" Style="{StaticResource MaterialDesignCircularProgressBar}" Foreground="{DynamicResource Status.Foxy}" Visibility="Collapsed" VerticalAlignment="Center" />
+                        <ProgressBar x:Name="BusyIndicator" Width="14" Height="14" IsIndeterminate="False" Style="{StaticResource MaterialDesignCircularProgressBar}" Foreground="{DynamicResource Status.Foxy}" Visibility="Collapsed" VerticalAlignment="Center" />
                         <TextBlock x:Name="BusyText" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
 

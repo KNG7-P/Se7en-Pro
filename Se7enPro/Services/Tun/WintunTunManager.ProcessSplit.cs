@@ -33,6 +33,11 @@ public sealed partial class WintunTunManager
             ConnectionMethod.FoxyOverWarp => s.ChainedFoxyOuterTransport,
             ConnectionMethod.LanternOverWarp => s.ChainedLanternOuterTransport,
             ConnectionMethod.VeepOverWarp => s.ChainedVeepOuterTransport,
+            ConnectionMethod.VpnGateOverWarp => s.VpnGateTransport(),
+            ConnectionMethod.UsqueProton => s.ProtonTransport(),
+            ConnectionMethod.PsiphonOverFoxy or ConnectionMethod.VpnGateOverFoxy => "foxy",
+            ConnectionMethod.PsiphonOverLantern or ConnectionMethod.VpnGateOverLantern or ConnectionMethod.TorOverLantern => "lantern",
+            ConnectionMethod.PsiphonOverTor => "tor",
             _ => s.ChainedOuterTransport
         };
         var normalized = (specific ?? "").Trim().ToLowerInvariant();

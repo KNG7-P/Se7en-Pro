@@ -10,7 +10,7 @@
 [![Framework](https://img.shields.io/badge/Framework-WPF%20%7C%20.NET%2010.0-purple.svg?style=flat-square)](https://dotnet.microsoft.com/)
 [![UI](https://img.shields.io/badge/UI-Material%20Design%203-informational.svg?style=flat-square)](https://github.com/MaterialDesignInXAML/MaterialDesignInXamlToolkit)
 [![Release](https://img.shields.io/badge/Release-Passing-brightgreen.svg?style=flat-square)](https://github.com/KNG7-P/Se7en-Pro/actions/workflows/release.yml)
-[![Version](https://img.shields.io/badge/Version-v1.0.9-orange.svg?style=flat-square)](https://github.com/KNG7-P/Se7en-Pro/releases)
+[![Version](https://img.shields.io/badge/Version-v1.1.0-orange.svg?style=flat-square)](https://github.com/KNG7-P/Se7en-Pro/releases)
 [![License](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](LICENSE)
 
 [🇬🇧 English](#-english) | [🇮🇷 فارسی](#-فارسی) | [🇷🇺 Русский](#-русский) | [🇨🇳 中文](#-中文)
@@ -59,15 +59,15 @@ The repository follows strict security decoupling: **no private credentials, ser
 #### 🌐 1. Supported Protocols & Multi-Engine Hub
 * **WireGuard Warp & Aether Core (v2.5.0)**: High-speed kernel-level WireGuard Warp (primary protocol) alongside advanced MASQUE transport supporting HTTP/3 (QUIC over UDP, `handshake-via`), HTTP/2 (TCP), gool NAT64 exit selection, multi-SNI presets & auto-scanner, Warp-on-Warp chaining, standalone WARP key acquisition through any active app protocol, and live MTU scanning/tuning.
 * **Foxy (Firefox VPN HTTP/2)**: Fastly MASQUE HTTP/2 tunnel with HelloSplit TLS bypass, multi-account management with automatic quota failover, and direct in-app sign-in without requiring a separate VPN.
-* **Lantern & Veep**: Built-in Lantern and Veep protocol engines with automated server health selection and resilient failover.
+* **Lantern, Veep, Proton & VPN Gate**: Built-in Lantern, Veep, Proton (via Aether), and VPN Gate protocol engines with automated server health selection and resilient failover.
 * **SHARD Engine**: Advanced TLS ClientHello fragmentation and IP-level packet shredding to defeat Deep Packet Inspection (DPI), with automatic latency-based node discovery and MTU configuration/scanner.
 * **Psiphon Network**: Hardened `psiphon-tunnel-core` integration with multi-CDN fronting (Akamai, Fastly, Cloudflare), custom SNI override, and clean edge-IP dials.
 * **Tor Expert Bundle**: Native Tor daemon integration with official Pluggable Transports (**Lyrebird** for obfs4 / Snowflake / WebTunnel / Conjure), strict country egress routing, and onion mesh circuits.
 * **Sing-box & Xray Engines**: Native VLESS, VMess, Trojan, and Shadowsocks inbound support with TLS fragmenting and multiplexing.
 * **🔗 Expanded Multi-Hop Chained Tunnels**:
   - *Psiphon over WARP*, *Psiphon over Foxy*, *Psiphon over Lantern*, & *Psiphon over V2Ray*
-  - *Tor over WARP* & *Tor over V2Ray*
-  - *Lantern over WARP* & *Veep over WARP*
+  - *Tor over WARP*, *Tor over Lantern*, & *Tor over V2Ray*
+  - *Proton over WARP*, *VPN Gate over Lantern/Foxy*, *Lantern over WARP*, & *Veep over WARP*
 
 #### ⚡ 2. High-Performance Multi-Core Wintun TUN & Routing
 * **Multi-Core TUN Routing**: Seamless system-wide capture using `wintun.dll` powered by **`Zeptun`**, **`Mihomo`**, or **`tun2socks`** with zero DNS leaks.
@@ -157,15 +157,15 @@ The **source code** in this repository is licensed under the [MIT License](LICEN
 #### 🌐 ۱. پشتیبانی از پروتکل‌ها و هسته‌های ارتباطی
 * **پروتکل WireGuard Warp و هسته Aether (نسخه 2.5.0)**: اتصال پرسرعت و پایدار در سطح کرنل سیستم‌عامل همراه با پشتیبانی پیشرفته از **MASQUE** بر بستر HTTP/3 (QUIC over UDP و `handshake-via`) و HTTP/2 (TCP)، انتخاب خروجی gool NAT64، پیش‌تنظیمات و اسکنر خودکار چند-SNI، Warp-on-Warp، دریافت مستقل کلید WARP از طریق پروتکل‌های فعال برنامه و تنظیم/اسکنر زنده MTU.
 * **متد Foxy (Firefox VPN HTTP/2)**: تانل Fastly MASQUE HTTP/2 همراه با بایپس TLS به‌کمک HelloSplit، مدیریت چنداکانت با سوییچ خودکار سهمیه و ورود مستقیم درون‌برنامه‌ای بدون نیاز به VPN جداگانه.
-* **متدهای Lantern و Veep**: موتورهای داخلی Lantern و Veep با انتخاب خودکار سرورهای سالم و پایداری بالا.
+* **متدهای Lantern، Veep، Proton و VPN Gate**: موتورهای داخلی Lantern، Veep، Proton (از طریق Aether) و VPN Gate با انتخاب خودکار سرورهای سالم و پایداری بالا.
 * **پروتکل قدرتمند SHARD**: فرگمنت پیشرفته بسته‌های TLS ClientHello و تکه‌تکه‌کردن ترافیک برای دورزدن فیلترینگ عمیق (DPI) همراه با اسکنر خودکار نزدیک‌ترین آی‌پی‌های لبه و تنظیم/اسکنر MTU.
 * **شبکه سایفون (Psiphon Core)**: هسته اختصاصی سایفون با پشتیبانی کامل از CDN Fronting (سرویس‌های Akamai، Fastly و Cloudflare) و امکان وارد کردن SNI و IP تمیز.
 * **شبکه تور (Tor Expert Bundle)**: ادغام کامل هسته Tor با ترنسپورت‌های رسمی Lyrebird (پل‌های obfs4، Snowflake، WebTunnel و Conjure)، قابلیت انتخاب کشور خروجی و ارتباط شبکه‌ای پیازی.
 * **هسته‌های Sing-box و Xray**: پشتیبانی کامل از کانفیگ‌های VLESS، VMess، Trojan و Shadowsocks با قابلیت مالتی‌پلکسینگ و فرگمنت.
 * **🔗 اتصالات زنجیره‌ای چندمرحله‌ای (Chained)**:
   - *سایفون روی وارپ*، *سایفون روی Foxy*، *سایفون روی Lantern* و *سایفون روی V2Ray*
-  - *تور روی وارپ* و *تور روی V2Ray*
-  - *Lantern روی وارپ* و *Veep روی وارپ*
+  - *تور روی وارپ*، *تور روی Lantern* و *تور روی V2Ray*
+  - *Proton روی وارپ*، *VPN Gate روی Lantern/Foxy*، *Lantern روی وارپ* و *Veep روی وارپ*
 
 #### ⚡ ۲. موتور پرسرعت چند‌هسته‌ای Wintun TUN و تفکیک ترافیک
 * **تونل سیستم در سطح هسته**: بدون کوچک‌ترین نشت DNS با تکیه بر درایور `wintun.dll` و انتخاب بین هسته‌های **`Zeptun`**، **`Mihomo`** و **`tun2socks`**.
@@ -229,12 +229,12 @@ powershell -ExecutionPolicy Bypass -File .\tools\build-all.ps1 -Arch all -AllVar
 #### 🌐 1. Многопротокольный хаб
 * **WireGuard Warp и ядро Aether (v2.5.0)**: Высокоскоростной протокол на уровне ядра ОС, поддержка MASQUE (HTTP/3 QUIC over UDP, `handshake-via` и HTTP/2 TCP), выбор выхода gool NAT64, пресеты и автосканер multi-SNI, цепочки Warp-on-Warp, автономное получение ключей WARP через активные протоколы приложения и сканер/настройка MTU.
 * **Foxy (Firefox VPN HTTP/2)**: Туннель Fastly MASQUE HTTP/2 с обходом TLS через HelloSplit, поддержкой нескольких аккаунтов с автопереключением квот и прямым входом внутри приложения без отдельного VPN.
-* **Lantern и Veep**: Встроенные движки протоколов Lantern и Veep с автоматическим выбором рабочих серверов.
+* **Lantern, Veep, Proton и VPN Gate**: Встроенные движки протоколов Lantern, Veep, Proton (через Aether) и VPN Gate с автоматическим выбором рабочих серверов.
 * **Движок SHARD**: Фрагментация пакетов TLS ClientHello и разделение TCP-потоков для обхода DPI, а также настройка и сканирование MTU.
 * **Сеть Psiphon**: Полноценная интеграция `psiphon-tunnel-core` с поддержкой CDN Fronting (Akamai, Fastly, Cloudflare) и пула чистых IP.
 * **Пакет Tor Expert Bundle**: Нативная интеграция Tor с транспортами **Lyrebird** (obfs4, Snowflake, WebTunnel, Conjure) и выбором страны выхода.
 * **Ядра Sing-box и Xray**: Поддержка VLESS, VMess, Trojan и Shadowsocks с фрагментацией и мультиплексированием.
-* **🔗 Расширенные цепочки туннелей**: Psiphon поверх WARP / Foxy / Lantern / V2Ray, Tor поверх WARP / V2Ray, а также Lantern и Veep поверх WARP.
+* **🔗 Расширенные цепочки туннелей**: Psiphon поверх WARP / Foxy / Lantern / V2Ray, Tor поверх WARP / Lantern / V2Ray, Proton поверх WARP, VPN Gate поверх Lantern / Foxy, а также Lantern и Veep поверх WARP.
 
 #### ⚡ 2. Высокопроизводительный Wintun TUN (Multi-Core)
 * **Захват трафика на уровне ядра**: Полная изоляция через `wintun.dll` с выбором движка (**`Zeptun`**, **`Mihomo`** или **`tun2socks`**) без утечек DNS.
@@ -281,12 +281,12 @@ Se7en Pro 集成了多项尖端网络抗封锁协议：包括 **WireGuard Warp �
 #### 🌐 1. 多协议引擎中心
 * **WireGuard Warp 与 Aether 核心 (v2.5.0)**：内核级虚拟网卡转发，支持 MASQUE 协议（HTTP/3 基于 UDP 的 QUIC、`handshake-via` 及 HTTP/2 TCP 传输）、gool NAT64 出口选择、多 SNI 预设与自动扫描、Warp-on-Warp 嵌套、通过任意已连接协议独立获取 WARP 密钥以及实时 MTU 扫描与调优。
 * **Foxy (Firefox VPN HTTP/2)**：基于 Fastly MASQUE HTTP/2 的隧道，内置 HelloSplit TLS 绕过、多账号配额自动切换以及应用内直接登录（无需额外 VPN）。
-* **Lantern 与 Veep**：内置 Lantern 与 Veep 协议引擎，支持节点健康检测与自动优选。
+* **Lantern、Veep、Proton 与 VPN Gate**：内置 Lantern、Veep、Proton（基于 Aether）与 VPN Gate 协议引擎，支持节点健康检测与自动优选。
 * **SHARD 协议引擎**：先进的 TLS ClientHello 深度分片与报文碎化技术，有效规避 DPI 深度包检测，并支持 MTU 配置与扫描。
 * **Psiphon 核心网络**：升级版 `psiphon-tunnel-core`，集成 Akamai、Fastly、Cloudflare 等 CDN 前置节点调度与纯净 IP 优选。
 * **Tor 专家包**：集成官方可插拔传输工具 (**Lyrebird**，支持 obfs4、Snowflake、WebTunnel 及 Conjure)，支持出口国家定向。
 * **Sing-box 与 Xray**：全面支持 VLESS、VMess、Trojan、Shadowsocks 等配置。
-* **🔗 多跳链式组合代理**：支持 Psiphon 经由 WARP / Foxy / Lantern / V2Ray、Tor 经由 WARP / V2Ray，以及 Lantern / Veep 经由 WARP。
+* **🔗 多跳链式组合代理**：支持 Psiphon 经由 WARP / Foxy / Lantern / V2Ray、Tor 经由 WARP / Lantern / V2Ray、Proton 经由 WARP、VPN Gate 经由 Lantern / Foxy，以及 Lantern / Veep 经由 WARP。
 
 #### ⚡ 2. 高性能多内核 Wintun TUN 驱动与分流
 * **多内核接管网络**：通过 `wintun.dll` 搭配 **`Zeptun`**、**`Mihomo`** 或 **`tun2socks`** 内核实现全系统零 DNS 泄漏代理。

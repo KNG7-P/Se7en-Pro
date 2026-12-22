@@ -206,38 +206,6 @@ public sealed class NotAutoRegionToVisibilityConverter : IValueConverter
         throw new NotImplementedException();
 }
 
-public sealed class LogChannelToBrushConverter : IMultiValueConverter
-{
-    public object Convert(object[] values, Type targetType, object? parameter, CultureInfo culture)
-    {
-        var channel = values.Length > 0 ? values[0] as string : null;
-        var dark = values.Length < 2 || values[1] is not bool isDark || isDark;
-        return string.Equals(parameter as string, "bg", StringComparison.OrdinalIgnoreCase)
-            ? LogPalette.ChipBackground(channel, dark)
-            : LogPalette.ChipForeground(channel, dark);
-    }
-
-    public object[] ConvertBack(object? value, Type[] targetTypes, object? parameter, CultureInfo culture) =>
-        throw new NotImplementedException();
-}
-
-public sealed class LogMessageToBrushConverter : IMultiValueConverter
-{
-    public object Convert(object[] values, Type targetType, object? parameter, CultureInfo culture)
-    {
-        var dark = values.Length < 2 || values[1] is not bool isDark || isDark;
-        var severity = values.Length > 0 && values[0] is LogSeverity s ? s : LogSeverity.Plain;
-        if (severity != LogSeverity.Plain)
-        {
-            return LogPalette.Severity(severity, dark);
-        }
-        return LogPalette.Message(values.Length > 2 ? values[2] as string : null, dark);
-    }
-
-    public object[] ConvertBack(object? value, Type[] targetTypes, object? parameter, CultureInfo culture) =>
-        throw new NotImplementedException();
-}
-
 internal static class LogPalette
 {
     private readonly record struct Ink(SolidColorBrush Dark, SolidColorBrush Light);
@@ -254,6 +222,8 @@ internal static class LogPalette
         [LogTags.Lantern] = Pair("#FDA4AF", "#BE123C"),
         [LogTags.Veep] = Pair("#93C5FD", "#1D4ED8"),
         [LogTags.V2Ray] = Pair("#6EE7B7", "#047857"),
+        [LogTags.Proton] = Pair("#C4B5FD", "#6D28D9"),
+        [LogTags.VpnGate] = Pair("#67E8F9", "#0E7490"),
         [LogTags.Chain] = Pair("#A5B4FC", "#4338CA"),
         [LogTags.Tun] = Pair("#5EEAD4", "#0F766E"),
         [LogTags.App] = Pair("#CBD5E1", "#475569"),

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Specialized;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,11 +16,18 @@ public partial class LogsPage : UserControl
     private ScrollViewer? _scrollViewer;
     private bool _follow = true;
     private bool _scrollQueued;
-    private long _suppressScrollStateUntil;
+    private bool _dragging;
 
     public LogsPage()
     {
         InitializeComponent();
+        LogListBox.PreviewMouseWheel += (_, e) =>
+        {
+            if (e.Delta > 0 && _scrollViewer is { VerticalOffset: > 0 }) PauseFollow();
+        };
+        LogListBox.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(OnLogScrollChanged));
+        LogListBox.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(OnDragStarted), true);
+        LogListBox.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler(OnDragCompleted), true);
         DataContextChanged += OnDataContextChanged;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -32,6 +40,7 @@ public partial class LogsPage : UserControl
         if (_viewModel is not null)
         {
             ((INotifyCollectionChanged)_viewModel.FilteredLines).CollectionChanged -= OnLinesChanged;
+            _viewModel.IsDraggingScrollBar = false;
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         }
 
@@ -59,25 +68,15 @@ public partial class LogsPage : UserControl
         if (DataContext is null && vm is not null) DataContext = vm;
         AttachViewModel(vm);
 
-        var viewer = FindVisualChild<ScrollViewer>(LogListBox);
-        if (!ReferenceEquals(viewer, _scrollViewer))
-        {
-            if (_scrollViewer is not null) _scrollViewer.ScrollChanged -= OnLogScrollChanged;
-            _scrollViewer = viewer;
-            if (_scrollViewer is not null) _scrollViewer.ScrollChanged += OnLogScrollChanged;
-        }
-
+        _scrollViewer = FindVisualChild<ScrollViewer>(LogListBox);
         if (_follow) QueueScrollToEnd();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        _dragging = false;
         AttachViewModel(null);
-        if (_scrollViewer is not null)
-        {
-            _scrollViewer.ScrollChanged -= OnLogScrollChanged;
-            _scrollViewer = null;
-        }
+        _scrollViewer = null;
     }
 
     private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -89,11 +88,6 @@ public partial class LogsPage : UserControl
 
     private void OnLinesChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (e.Action is NotifyCollectionChangedAction.Reset or NotifyCollectionChangedAction.Remove)
-        {
-            _suppressScrollStateUntil = Environment.TickCount64 + 300;
-        }
-
         if (_follow && e.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Reset)
         {
             QueueScrollToEnd();
@@ -105,50 +99,47 @@ public partial class LogsPage : UserControl
         if (_scrollQueued) return;
         _scrollQueued = true;
 
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
         {
             _scrollQueued = false;
-            if (!_follow || !IsVisible) return;
+            if (!_follow || _dragging || !IsVisible) return;
             _scrollViewer ??= FindVisualChild<ScrollViewer>(LogListBox);
             if (_scrollViewer is not null)
             {
-                _suppressScrollStateUntil = Environment.TickCount64 + 150;
-                _scrollViewer.ScrollToEnd();
+                _scrollViewer.ScrollToBottom();
             }
         });
     }
 
+    private void PauseFollow()
+    {
+        _follow = false;
+        if (_viewModel is { AutoScroll: true }) _viewModel.AutoScroll = false;
+    }
+
+    private void OnDragStarted(object sender, DragStartedEventArgs e)
+    {
+        _dragging = true;
+        if (_viewModel != null) _viewModel.IsDraggingScrollBar = true;
+        PauseFollow();
+    }
+
+    private void OnDragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        _dragging = false;
+        if (_viewModel == null) return;
+        _viewModel.IsDraggingScrollBar = false;
+        if (_scrollViewer != null && IsAtBottom(_scrollViewer)) _viewModel.AutoScroll = true;
+    }
+
     private void OnLogScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
-        var viewer = _scrollViewer;
-        if (viewer is null) return;
-
-        var suppressState = Environment.TickCount64 < _suppressScrollStateUntil;
-
-        if (e.VerticalChange < -0.1 && !suppressState)
-        {
-            if (_follow)
-            {
-                _follow = false;
-                if (_viewModel is { AutoScroll: true }) _viewModel.AutoScroll = false;
-            }
-            return;
-        }
-
-        if (e.VerticalChange > 0.1 && !suppressState)
-        {
-            if (!_follow && IsAtBottom(viewer))
-            {
-                _follow = true;
-                if (_viewModel is { AutoScroll: false }) _viewModel.AutoScroll = true;
-            }
-            return;
-        }
-
-        if (e.ExtentHeightChange != 0 && _follow)
-        {
-            QueueScrollToEnd();
-        }
+        if (e.OriginalSource is not ScrollViewer viewer) return;
+        _scrollViewer = viewer;
+        if (_dragging || e.ExtentHeightChange != 0) return;
+        if (e.VerticalChange < 0 && !IsAtBottom(viewer)) PauseFollow();
+        else if (e.VerticalChange > 0 && !_follow && IsAtBottom(viewer) && _viewModel != null)
+            _viewModel.AutoScroll = true;
     }
 
     private static bool IsAtBottom(ScrollViewer viewer) =>

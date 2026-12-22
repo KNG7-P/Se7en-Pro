@@ -177,6 +177,9 @@ public sealed class TorEngine : LocalSocksEngineBase
         if (!isChained)
         {
             var bridges = ParseBridges(s.TorBridges);
+            if (bridges.Count == 0 && !string.IsNullOrWhiteSpace(s.TorBridges) &&
+                ConnectionMethodExtensions.ParseConnectionMethod(s.ConnectionMethod) == ConnectionMethod.PsiphonOverTor)
+                throw new InvalidOperationException("No valid custom Tor bridge. Check the bridge lines or clear them.");
             if (bridges.Count > 0)
             {
                 sb.AppendLine("UseBridges 1");
@@ -234,7 +237,7 @@ public sealed class TorEngine : LocalSocksEngineBase
             }
             else
             {
-                Log($"Ignoring an invalid bridge line: \"{t}\"");
+                Log("Ignoring an invalid Tor bridge line.");
             }
         }
         return result;
@@ -245,6 +248,9 @@ public sealed class TorEngine : LocalSocksEngineBase
         var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 0) return false;
 
+        if (line.Contains('\r') || line.Contains('\0')) return false;
+        if (System.Net.IPEndPoint.TryParse(parts[0], out var endpoint) && endpoint.Port > 0)
+            return parts.Length == 1 || (parts.Length == 2 && parts[1].Length == 40 && parts[1].All(Uri.IsHexDigit));
         var transport = parts[0].ToLowerInvariant();
         if (!KnownBridgeTransports.Contains(transport)) return false;
 

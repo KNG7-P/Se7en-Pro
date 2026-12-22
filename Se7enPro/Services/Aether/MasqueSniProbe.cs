@@ -15,7 +15,7 @@ internal static class MasqueSniProbe
 {
     public sealed record SniProbeResult(string Sni, int LatencyMs);
 
-    public static IReadOnlyList<string> PresetSnis { get; } =
+    public static IReadOnlyList<string> ChatGptSnis { get; } =
     [
         "chatgpt.com",
         "www.chatgpt.com",
@@ -23,10 +23,42 @@ internal static class MasqueSniProbe
         "ws.chatgpt.com",
         "android.chat.openai.com",
         "tcr9i.chat.openai.com",
+    ];
+
+    public static IReadOnlyList<string> DefaultAetherCloudflareSnis { get; } =
+    [
+        "www.cloudflare.com",
+        "imagedelivery.net",
+        "static.cloudflareinsights.com",
+        "developers.cloudflare.com",
+        "blog.cloudflare.com",
+        "speed.cloudflare.com",
+        "dash.cloudflare.com",
+        "cdnjs.cloudflare.com",
+    ];
+
+    public static string DefaultMasqueSniList { get; } =
+        string.Join(",", ChatGptSnis.Concat(DefaultAetherCloudflareSnis));
+
+    public static string[] UploadCandidates(string? input, bool all)
+    {
+        var custom = (input ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var names = all
+            ? custom.Concat(PresetSnis).Append("www.cloudflare.com")
+            : custom.Concat(ChatGptSnis);
+        var unique = names.Where(s => Uri.CheckHostName(s) == UriHostNameType.Dns)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        return (all ? unique : unique.Take(ChatGptSnis.Count)).ToArray();
+    }
+
+    public static IReadOnlyList<string> PresetSnis { get; } =
+    [
+        .. ChatGptSnis,
         "github.com",
         "grok.com",
         "hcaptcha.com",
         "cloudflareinsights.com",
+        "www.chess.com",
         "chess.com",
         "ilovepdf.com",
         "speedtest.net",
@@ -90,6 +122,7 @@ internal static class MasqueSniProbe
         CancellationToken ct = default)
     {
         var edgeIp = await PickFastestReachableEdgeAsync(manualPeer, ct).ConfigureAwait(false);
+        var port = TryParseManualIpv4Endpoint(manualPeer)?.Port ?? 443;
         var snis = PresetSnis;
         var total = snis.Count;
         var completed = 0;
@@ -104,7 +137,7 @@ internal static class MasqueSniProbe
             await gate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                var rtt = await ProbeSingleSniAsync(edgeIp, 443, sni, ct).ConfigureAwait(false);
+                var rtt = await ProbeSingleSniAsync(edgeIp, port, sni, ct).ConfigureAwait(false);
                 SniProbeResult? found = rtt is { } ms ? new SniProbeResult(sni, ms) : null;
                 SniProbeResult? currentBest;
                 lock (resultsLock)

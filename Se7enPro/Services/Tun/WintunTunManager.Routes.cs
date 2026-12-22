@@ -171,7 +171,9 @@ public sealed partial class WintunTunManager
             Bypass(IPAddress.Parse("162.159.192.0"), 18);
             Bypass(IPAddress.Parse("188.114.96.0"), 22);
 
-            foreach (var peer in new[] { s.AetherWiwOuterPeer, s.AetherMimOuterPeer, s.AetherManualPeer })
+            var activeWarp = AetherEngine.MethodOverride ?? (currentMethod.IsAether() ? currentMethod :
+                ConnectionMethodExtensions.ParseConnectionMethod(outerTransport == "auto" ? s.AetherProtocol : outerTransport));
+            foreach (var peer in new[] { s.AetherWiwOuterPeer, s.AetherMimOuterPeer, s.GetAetherPeer(activeWarp) })
             {
                 if (string.IsNullOrWhiteSpace(peer)) continue;
                 var host = peer.Trim();

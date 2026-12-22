@@ -12,43 +12,43 @@ public static class LogTags
     public const string Lantern = "lantern";
     public const string Veep = "veep";
     public const string V2Ray = "v2ray";
+    public const string Proton = "proton";
+    public const string VpnGate = "vpngate";
     public const string Chain = "chain";
     public const string Tun = "tun";
     public const string App = "app";
 
-    private static readonly string[] All = { Psiphon, Aether, Tor, Shard, Foxy, Lantern, Veep, V2Ray, Chain, Tun, App, "warp" };
+    private static readonly string[] All = { Psiphon, Aether, Tor, Shard, Foxy, Lantern, Veep, V2Ray, Proton, VpnGate, Chain, Tun, App, "warp" };
 
-        public static bool Has(string? line) => Of(line) is not null;
+    public static bool Has(string? line) => Of(line) is not null;
 
-        public static string? Of(string? line)
+    public static string? Of(string? line)
     {
         if (line is null || line.Length < 4 || line[0] != '[') return null;
         var close = line.IndexOf(']');
         if (close <= 1) return null;
         var tag = line.Substring(1, close - 1).ToLowerInvariant();
+        if (tag == "vpn gate") return VpnGate;
         if (Array.IndexOf(All, tag) < 0) return null;
         
         return tag == "warp" ? Aether : tag;
     }
 
-        public static string Tag(string tag, string line) => Has(line) ? line : $"[{tag}] {line}";
+    public static string Tag(string tag, string line) => Has(line) ? line : $"[{tag}] {line}";
 
-        public static string ForMethod(ConnectionMethod method) => method switch
+    public static string ForMethod(ConnectionMethod method) => method switch
     {
         ConnectionMethod.Psiphon => Psiphon,
         var m when m.IsAether() => Aether,
         ConnectionMethod.Tor => Tor,
         ConnectionMethod.Shard => Shard,
-        ConnectionMethod.V2Ray or ConnectionMethod.PsiphonOverV2Ray or ConnectionMethod.TorOverV2Ray => V2Ray,
-        ConnectionMethod.PsiphonOverWarp or ConnectionMethod.TorOverWarp => Chain,
-        ConnectionMethod.PsiphonOverFoxy => Chain,
-        ConnectionMethod.PsiphonOverLantern => Chain,
-        ConnectionMethod.WarpOverV2Ray => Chain,
+        ConnectionMethod.V2Ray => V2Ray,
+        ConnectionMethod.UsqueProton => Proton,
+        ConnectionMethod.VpnGateOverWarp or ConnectionMethod.VpnGateOverLantern or ConnectionMethod.VpnGateOverFoxy => VpnGate,
         ConnectionMethod.Lantern => Lantern,
-        ConnectionMethod.LanternOverWarp => Chain,
         ConnectionMethod.Veep => Veep,
-        ConnectionMethod.VeepOverWarp => Chain,
-        var m when m.IsFoxy() => Foxy,
+        ConnectionMethod.Foxy => Foxy,
+        var m when m.IsChained() => Chain,
         _ => App,
     };
 }

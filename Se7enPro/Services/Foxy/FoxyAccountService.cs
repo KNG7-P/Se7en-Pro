@@ -164,9 +164,9 @@ public sealed class FoxyAccountService
         if (existing is not null)
         {
             existing.SessionToken = account.SessionToken;
-            existing.AccessToken = account.AccessToken;
-            existing.RefreshToken = account.RefreshToken;
-            existing.TokenExpiryEpochSeconds = account.TokenExpiryEpochSeconds;
+            existing.ApplyRefreshedTokens(account.AccessToken, account.RefreshToken, account.TokenExpiryEpochSeconds);
+            existing.InvalidatePass();
+            existing.LastQuotaCheckUtc = null;
             existing.AddedAtUtc = DateTime.UtcNow;
             existing.QuotaErrorMessage = "";
             account = existing;
@@ -176,10 +176,7 @@ public sealed class FoxyAccountService
             accounts.Add(account);
         }
 
-        if (string.IsNullOrEmpty(_settings.Settings.FirefoxActiveAccountId) || accounts.Count == 1)
-            SetActive(account);
-        else
-            _settings.Save();
+        SetActive(accounts.FirstOrDefault(a => a.Id == _settings.Settings.FirefoxActiveAccountId) ?? account);
 
         return account;
     }
@@ -251,6 +248,7 @@ public sealed class FoxyAccountService
         }
         catch (FirefoxQuotaExceededException)
         {
+            account.InvalidatePass();
             account.QuotaRemainingBytes = 0;
             account.LastQuotaCheckUtc = DateTime.UtcNow;
             account.QuotaErrorMessage = "";
@@ -300,13 +298,13 @@ public sealed class FoxyAccountService
             return null;
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        if (!string.IsNullOrWhiteSpace(account.ProxyPassToken) && account.ProxyPassExpiryEpochSeconds > now + 60)
+        if (account.HasFreshPass(now))
             return account.ProxyPassToken;
 
         try
         {
             await RefreshQuotaAsync(account, ct).ConfigureAwait(false);
-            return !string.IsNullOrWhiteSpace(account.ProxyPassToken) ? account.ProxyPassToken : null;
+            return account.HasFreshPass(DateTimeOffset.UtcNow.ToUnixTimeSeconds()) ? account.ProxyPassToken : null;
         }
         catch (OperationCanceledException)
         {
